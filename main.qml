@@ -7,12 +7,15 @@ import "js/buscador.js" as B
 import "js/paneles.js" as P
 import "js/manuales.js" as M
 
-Item {
+// Runik abre este archivo con engine.load() y cierra su propia ventana,
+// así que la raíz tiene que ser una ventana visible (no un Item).
+ApplicationWindow {
     id: app
-    anchors.fill: parent
+    visible: true
     width: 420
     height: 820
-    focus: true
+    title: "Manuales de alarmas"
+    color: cFondo
 
     // ── Tema ────────────────────────────────────────────────────────
     readonly property real u: Math.max(1, Math.min(width, height) / 400)
@@ -32,10 +35,7 @@ Item {
 
     property string consulta: ""
 
-    Rectangle { anchors.fill: parent; color: app.cFondo }
-
-    Keys.onBackPressed: (e) => { e.accepted = app.volver() }
-    Keys.onEscapePressed: (e) => { e.accepted = app.volver() }
+    function enfocar() { raiz.forceActiveFocus() }
 
     function volver() {
         if (pila.depth > 1) { pila.pop(); return true }
@@ -50,11 +50,20 @@ Item {
             pila.push(paginaManual, { manualId: r.manualId, pagina: r.pagina, resaltado: app.consulta })
     }
 
-    StackView {
-        id: pila
+    // Item con foco para recibir la tecla Atrás de Android.
+    Item {
+        id: raiz
         anchors.fill: parent
-        initialItem: paginaInicio
-        onCurrentItemChanged: app.forceActiveFocus()
+        focus: true
+        Keys.onBackPressed: (e) => { e.accepted = app.volver() }
+        Keys.onEscapePressed: (e) => { e.accepted = app.volver() }
+
+        StackView {
+            id: pila
+            anchors.fill: parent
+            initialItem: paginaInicio
+            onCurrentItemChanged: app.enfocar()
+        }
     }
 
     // ── Componentes comunes ─────────────────────────────────────────
@@ -81,6 +90,7 @@ Item {
             Text { anchors.centerIn: parent; text: "‹"; color: app.cAcento; font.pixelSize: app.fTitulo * 1.4 }
             MouseArea { id: maVolver; anchors.fill: parent; onClicked: app.volver() }
             Accessible.role: Accessible.Button
+            Accessible.focusable: true
             Accessible.name: "Volver"
             Accessible.onPressAction: app.volver()
         }
@@ -172,6 +182,7 @@ Item {
         }
         MouseArea { id: maT; anchors.fill: parent; onClicked: tarjeta.tocada() }
         Accessible.role: Accessible.Button
+        Accessible.focusable: true
         Accessible.name: (etiqueta ? etiqueta + ". " : "") + titulo
         Accessible.description: detalleRico ? detalle.replace(/<[^>]*>/g, "") : detalle
         Accessible.onPressAction: tarjeta.tocada()
@@ -257,6 +268,7 @@ Item {
         }
         MouseArea { id: maP; anchors.fill: parent; onClicked: pest.elegida() }
         Accessible.role: Accessible.PageTab
+        Accessible.focusable: true
         Accessible.name: texto
         Accessible.checked: activa
         Accessible.onPressAction: pest.elegida()
@@ -358,9 +370,10 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 anchors.margins: -12 * app.u
-                                onClicked: { app.consulta = ""; app.forceActiveFocus() }
+                                onClicked: { app.consulta = ""; app.enfocar() }
                             }
                             Accessible.role: Accessible.Button
+                            Accessible.focusable: true
                             Accessible.name: "Borrar búsqueda"
                             Accessible.onPressAction: app.consulta = ""
                         }
@@ -618,6 +631,7 @@ Item {
                     }
                     MouseArea { anchors.fill: parent; onClicked: parent.abrir() }
                     Accessible.role: Accessible.Button
+                    Accessible.focusable: true
                     Accessible.name: modelData.panel + ". " + modelData.titulo + ". Abrir panel"
                     Accessible.onPressAction: abrir()
                 }
