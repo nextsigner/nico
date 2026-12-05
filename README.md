@@ -1,34 +1,53 @@
-# Nico · Manuales de alarmas
+# Nico · Tutorial de truco contra la CPU
 
-App QML (Qt 6) para correr en [Runik](https://github.com/nextsigner/runik).
+App QML (Qt 6) para [Runik](https://github.com/nextsigner/runik) que enseña a
+jugar al truco argentino y deja practicar contra la CPU, sin servidor ni internet.
 
-- **Buscador**: busca a la vez en la biblioteca de paneles y en el texto
-  completo de los manuales PDF (página por página). No distingue acentos ni
-  mayúsculas; con varias palabras exige que estén todas.
-- **Biblioteca**: un panel por tarjeta, con su programación separada por
-  función (entrar a programación, claves, coacción, test diario, tipos de
-  zona, fallas, inalámbricos…).
-- **Funciones**: compara una misma función en todos los paneles.
-- **Manuales**: visor del texto de cada PDF, página por página.
+Las reglas son las mismas del juego en red
+[nextsigner/truco](https://github.com/nextsigner/truco): `Truco.js` y las cartas
+de `imgs/` están copiados de ahí, sin cambios.
 
-Paneles incluidos: Caddx NX-4/NX-8, Caddx NX-8E, Vista 48, Lynx, DSC,
-DSC Neo HSM2064, CyK, Alonso, Climax HSGW-MAX8-PSG, RSI Videofied y números
-de receptoras.
+## Cómo usarlo
 
-## Estructura
+En Runik abrí `https://github.com/nextsigner/Nico`.
 
-```
-main.qml              interfaz
-js/paneles.js         biblioteca (editable a mano)
-js/buscador.js        lógica de búsqueda
-js/manuales.js        texto de los PDFs (generado)
-tools/generar_indice.py
-```
+- **Aprender a jugar**: 11 lecciones cortas con ejemplos de cartas
+  (qué carta le gana a cuál, bazas, envido, truco, flor, irse al mazo,
+  tanteador con fósforos, cómo se usa la app y consejos para ganar).
+  La app recuerda en qué lección quedaste.
+- **Jugar contra la CPU**: partida a 15 o a 30, con flor o sin flor.
+  - Tocá una carta con borde amarillo para jugarla.
+  - Los botones muestran solo lo que se puede hacer en ese momento.
+  - El cuadro **Consejo** dice qué conviene hacer y por qué.
+  - Al terminar cada mano se ven las cartas que tenía la CPU.
+  - "Lo que pasó" muestra los últimos cantos y jugadas.
+  - Con Qt Text to Speech en Runik, los cantos se dicen en voz alta.
+- **Opciones**: tu nombre, a cuántos puntos, con o sin flor, consejos sí/no,
+  voz sí/no, cartas con dibujo o simples y grandes.
 
-## Agregar un manual PDF
+Texto grande, en negrita, blanco sobre fondo negro. Funciona con TalkBack.
 
-1. Sumar el archivo a la tabla `MANUALES` de `tools/generar_indice.py`.
-2. Correr `python3 tools/generar_indice.py *.pdf` con todos los PDFs
-   (necesita `pdftotext`; para páginas escaneadas usa `tesseract` si está).
-3. Opcional: agregar el panel en `js/paneles.js` con `manual: "<id>"` para
-   enlazarlo desde la biblioteca.
+## La CPU
+
+`Cpu.js` mira el estado de `Truco.js` y decide:
+
+- **Cartas**: si el rival ya tiró, le gana con la más baja que alcance (o tira
+  la más baja si no puede ganar). En la primera tira la del medio.
+- **Envido**: canta con 27 o más (real envido con 31+), quiere con 27+
+  (25+ si es mano) y solo quiere la falta con 31+.
+- **Truco**: calcula sus chances según las bazas ganadas y las cartas que le
+  quedan; canta, quiere, sube o no quiere según eso.
+- **Flor**: la canta siempre (es obligatoria); contraflor con 33.
+- A veces miente (canta o quiere sin tener), como una persona.
+
+Los consejos usan la misma lógica, pero sin mentir ni jugar al azar.
+
+## Archivos
+
+- `main.qml`: lanzador mínimo. Carga `Tutorial.qml` y, si falla, muestra el
+  error en pantalla para copiarlo.
+- `Tutorial.qml`: menú, lecciones y partida contra la CPU.
+- `Lecciones.js`: el texto de las lecciones (editable a mano).
+- `Cpu.js`: la CPU y los consejos.
+- `Truco.js`: las reglas (copiado de nextsigner/truco).
+- `imgs/`: las cartas españolas.
