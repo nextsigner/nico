@@ -82,6 +82,7 @@ Item {
     property real camDist: camMin
     property bool camaraMeta: false              // últimos 2 s: cámara horizontal en la meta
     property real camK: 0                        // 0 = sigue al grupo, 1 = en la meta
+    property real camFoco: 0                     // 0 = como estaba, 1 = enfocando al ganador (al terminar)
     property bool musicaOn: true
     readonly property var canciones: ["musica/galope.ogg", "musica/cabalgata.ogg", "musica/persecucion.ogg", "musica/fanfarria.ogg"]
     property int cancion: 0
@@ -274,6 +275,9 @@ Item {
         // el que llegó a 1000 (si llegan varios, el que más tiene): GANÓ el torneo
         let mejor = ""
         for (const n in j) if (j[n] >= fichasMeta && (mejor === "" || j[n] > j[mejor])) mejor = n
+        // o si queda un solo jugador con fichas (de 2 o más que jugaron el torneo), gana ese
+        let conFichas = Object.keys(j).filter(n => j[n] > 0)
+        if (mejor === "" && Object.keys(j).length >= 2 && conFichas.length === 1) mejor = conFichas[0]
         campeon = mejor
         if (campeon !== "") {
             let nombresT = enLinea.slice()
@@ -304,7 +308,7 @@ Item {
         ranking = ""
         metrosFaltan = largo * metrosPorUnidad
         camZ = 0; camDist = camMin
-        camaraMeta = false; camK = 0
+        camaraMeta = false; camK = 0; camFoco = 0
         estado = "eligiendo"
     }
     Timer {
@@ -407,6 +411,11 @@ Item {
         running: r.estado === "carrera"
         onTriggered: r.paso(Math.min(frameTime, 0.05))
     }
+    // al terminar: la cámara va (en 1 segundo, suave) a enfocar al caballo ganador
+    FrameAnimation {
+        running: r.estado === "fin" && r.camFoco < 0.999
+        onTriggered: r.camFoco += (1 - r.camFoco) * Math.min(1, Math.min(frameTime, 0.05) * 3)
+    }
 
     // ---------- Escena 3D ----------
     View3D {
@@ -428,9 +437,18 @@ Item {
             // seguir: dirección desde el grupo hacia la cámara (-260, 200, 80) normalizada = (-0.7701, 0.5924, 0.2369)
             readonly property vector3d seguir: Qt.vector3d(-0.7701 * r.camDist, 25 + 0.5924 * r.camDist, r.camZ + 0.2369 * r.camDist)
             readonly property vector3d meta: Qt.vector3d(-330, 40, r.largo)
-            position: seguir.times(1 - r.camK).plus(meta.times(r.camK))
-            eulerRotation.y: -72.9 - 17.1 * r.camK
-            eulerRotation.x: -36.3 * (1 - r.camK)
+            // foco: de costado, adelante y un poco arriba del ganador. Se apunta un poco
+            // por delante de él para que quede a la izquierda (el cuadro está a la derecha).
+            // dirección hacia la cámara (-0.75, 0.45, 0.48) normalizada -> yaw -57.4, pitch -26.8
+            readonly property int carrilGanador: r.orden.length > 0 ? r.orden[0] : 0
+            readonly property real distFoco: 190
+            readonly property vector3d foco: Qt.vector3d(r.carril(carrilGanador) - 0.7514 * distFoco,
+                                                         35 + 0.4509 * distFoco,
+                                                         r.zs[carrilGanador] + 85 + 0.4809 * distFoco)
+            readonly property vector3d base: seguir.times(1 - r.camK).plus(meta.times(r.camK))
+            position: base.times(1 - r.camFoco).plus(foco.times(r.camFoco))
+            eulerRotation.y: (-72.9 - 17.1 * r.camK) * (1 - r.camFoco) + (-57.4) * r.camFoco
+            eulerRotation.x: (-36.3 * (1 - r.camK)) * (1 - r.camFoco) + (-26.8) * r.camFoco
             fieldOfViewOrientation: r.width < r.height ? PerspectiveCamera.Horizontal : PerspectiveCamera.Vertical
             fieldOfView: r.width < r.height ? 62 : 45
             clipNear: 5
@@ -660,34 +678,36 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: abajo.height + r.fs + r.SafeArea.margins.bottom
+        height: abajo.height + r.fs * 0.5 + r.SafeArea.margins.bottom
         color: "#d0000000"
         Column {
             id: abajo
-            x: r.fs * 0.5; y: r.fs * 0.5
+            x: r.fs * 0.25; y: r.fs * 0.25
             width: parent.width - r.fs * 3.2
-            spacing: r.fs * 0.5
+            spacing: r.fs * 0.25
             Flow {
                 width: parent.width
-                spacing: r.fs * 0.5
+                spacing: r.fs * 0.25
                 BotonG {
+                    tam: r.fs * 0.5
                     texto: "▶ Largar"
                     activo: r.puedeLargar
                     nombre: r.puedeLargar ? "Largar la carrera" : "Largar, no disponible: falta que apueste " + r.faltanApostar.join(", ")
                     onClick: r.largar()
                 }
                 BotonG {
+                    tam: r.fs * 0.5
                     texto: r.musicaOn ? "♪ Música: sí" : "♪ Música: no"
                     nombre: r.musicaOn ? "Música encendida. Tocar para apagar" : "Música apagada. Tocar para encender"
                     onClick: r.musicaOn = !r.musicaOn
                 }
-                BotonG { texto: "Salir"; onClick: Qt.quit() }
+                BotonG { tam: r.fs * 0.5; texto: "Salir"; onClick: Qt.quit() }
             }
             Text {
                 visible: r.errorHttp === ""
                 width: parent.width
                 wrapMode: Text.WrapAnywhere
-                color: "#ffd040"; font.bold: true; font.pixelSize: r.fs * 1.4
+                color: "#ffd040"; font.bold: true; font.pixelSize: r.fs * 0.7
                 // la IP (con el puerto, que el navegador necesita)
                 text: r.urlApuestas.replace("http://", "")
                 Accessible.role: Accessible.StaticText
@@ -739,8 +759,10 @@ Item {
     // ---------- Resultado ----------
     Rectangle {
         visible: r.estado === "fin"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - r.fs * 2, r.fs * 22)
+        anchors.right: parent.right
+        anchors.rightMargin: r.fs * 0.5
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(parent.width * 0.55, r.fs * 20)
         height: res.height + r.fs * 2
         radius: r.fs * 0.6
         color: "black"
@@ -856,26 +878,27 @@ Item {
         property string muestra: ""
         property bool marcado: false
         property bool activo: true
+        property real tam: r.fs                 // tamaño de letra (la botonera de abajo usa la mitad)
         signal click()
         opacity: activo ? 1 : 0.35
-        width: Math.max(fila.implicitWidth + r.fs * 1.2, height)
-        height: r.fs * 2.4
-        radius: r.fs * 0.4
+        width: Math.max(fila.implicitWidth + tam * 1.2, height)
+        height: tam * 2.4
+        radius: tam * 0.4
         color: marcado ? "#303030" : (ma.pressed ? "#404040" : "black")
         border.color: marcado ? "#ffd040" : "white"
         border.width: marcado ? 5 : 2
         Row {
             id: fila
             anchors.centerIn: parent
-            spacing: r.fs * 0.35
+            spacing: b.tam * 0.35
             Rectangle {
                 visible: b.muestra !== ""
-                width: r.fs * 0.9; height: width; radius: width / 2
+                width: b.tam * 0.9; height: width; radius: width / 2
                 anchors.verticalCenter: parent.verticalCenter
                 color: b.muestra || "transparent"
                 border.color: "white"; border.width: 2
             }
-            Text { text: b.texto; color: "white"; font.pixelSize: r.fs; font.bold: true; Accessible.ignored: true }
+            Text { text: b.texto; color: "white"; font.pixelSize: b.tam; font.bold: true; Accessible.ignored: true }
         }
         MouseArea { id: ma; anchors.fill: parent; enabled: b.activo; onClicked: b.click() }
         Accessible.role: Accessible.Button

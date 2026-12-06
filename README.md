@@ -16,6 +16,7 @@ En Runik abrí `https://github.com/nextsigner/Nico`.
 4. Durante la carrera, un cuadro abajo muestra las apuestas y en qué puesto va cada caballo.
    En los últimos 2 segundos la cámara se pone horizontal sobre la línea de llegada.
 5. Al terminar aparece el orden de llegada y cuánto ganó o perdió cada uno.
+   La cámara enfoca al caballo ganador y el cuadro de resultados queda a la derecha.
    **Otra carrera (10)** arranca sola a los 10 segundos si nadie la toca.
 
 Necesita Runik con servidor HTTP (`import runik.ServidorHttp`, ver HTTP.md en el repo de Runik).
@@ -25,6 +26,7 @@ Los jugadores tienen que estar en la misma red Wi-Fi que el celular.
 
 - Cada jugador empieza con 100 fichas. Si su caballo gana, cobra 5 veces lo apostado.
 - Con 0 fichas aparece **"FULANO" PERDIÓ** y queda afuera: ya no hace falta su apuesta para largar.
+- Si queda un solo jugador con fichas, ese gana sin llegar a 1000.
 - El primero que llega a 1000 fichas: **"FULANO" GANÓ** y se muestra la tabla de posiciones
   con todos los jugadores en línea y sus fichas. La carrera siguiente empieza un torneo nuevo.
 
