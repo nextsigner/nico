@@ -1,35 +1,32 @@
-# Nico · Caballo 3D corriendo
+# Nico · Carrera de caballos
 
-Prueba de un reproductor 3D para [Runik](https://github.com/nextsigner/runik):
-el caballo "Lucky Chestnut" (STL de Meshy AI) galopando sobre una pista.
-Es el primer paso para un juego de carreras de caballos.
+Juego QML (Qt 6) para [Runik](https://github.com/nextsigner/runik):
+5 caballos corren en una pista recta de 1000 m, con largada y llegada.
+Gana uno al azar.
 
 En Runik abrí `https://github.com/nextsigner/Nico`.
 
-## Cómo se usa
+## Cómo se juega
 
-- **Un dedo**: girar la vista alrededor del caballo.
-- **Dos dedos** (o la rueda del mouse): zoom.
-- **⏸ Pausa / ▶ Correr**: frena o arranca el galope.
-- **− / +**: velocidad (Paso, Trote, Galope, A fondo).
-- **Girar**: la cámara da vueltas sola.
-- **Textura**: foto / volteada / sin textura (si la foto se ve patas arriba, tocá "volteada").
-- **Centrar**: vuelve a la vista inicial.
+1. Elegí tu caballo (opcional): 1 Alazán, 2 Zaino, 3 Tordillo, 4 Moro, 5 Bayo.
+2. Tocá **▶ Largar**: cuenta 3, 2, 1 y largan.
+3. Arriba se ven los metros que faltan y las posiciones en vivo.
+4. Al terminar aparece el orden de llegada y si ganaste o perdiste.
+   **Otra carrera** vuelve a empezar.
 
+Si Runik tiene Qt Text to Speech, la cuenta, la largada y el ganador se dicen en voz alta.
 Texto grande, en negrita, blanco sobre fondo negro. Los botones funcionan con TalkBack.
 
 ## Cómo está hecho
 
-- El STL original (717 mil triángulos) se simplificó a unos 94 mil y se separó
-  en 6 partes: cuerpo, cabeza y las 4 patas (`caballo/*.mesh`).
-- Los `.mesh` son el formato nativo de Qt Quick 3D, así que no hace falta
-  ningún módulo extra en Runik (solo `QtQuick3D`).
-- Cada pata gira desde la cadera o el hombro con un desfase distinto
-  (galope de 4 tiempos); el cuerpo sube y baja y la cabeza cabecea.
-- La textura (`caballo/textura.jpg`) es la foto del caballo de costado, proyectada
-  sobre los dos lados; en el lado izquierdo la zona del 7 está espejada para que se lea bien.
-- `herramientas/stl_a_mesh.py` es el script que hizo la conversión
-  (`python3 stl_a_mesh.py caballo.stl carpeta_salida 0.45`).
-
-El tutorial de truco que estaba antes sigue en el historial del repo
-(commit `2c331af`) y las reglas están en [nextsigner/truco](https://github.com/nextsigner/truco).
+- `Caballo.qml`: un caballo en 6 partes (cuerpo, cabeza y 4 patas) que galopa
+  según su velocidad. Los modelos están en `caballo/*.mesh` (formato nativo de
+  Qt Quick 3D, unos 34 mil triángulos por caballo).
+- `caballo/textura1..5.jpg`: la foto del caballo proyectada de costado, con 5
+  pelajes y el número de cada uno en el paño.
+- `Carrera.qml`: la pista, la cámara (una sola vista en perspectiva que sigue al
+  grupo y se aleja si se estiran) y la lógica: cada caballo cambia de velocidad
+  al azar cada medio segundo a segundo y medio, y tiene un remate propio en el
+  último 30 %. En 2000 carreras simuladas cada caballo ganó cerca del 20 %.
+- `herramientas/stl_a_mesh.py`: el script que convierte un STL en los `.mesh`
+  (`python3 stl_a_mesh.py caballo.stl carpeta_salida 0.85`).
