@@ -1,53 +1,32 @@
-# Nico · Tutorial de truco contra la CPU
+# Nico · Caballo 3D corriendo
 
-App QML (Qt 6) para [Runik](https://github.com/nextsigner/runik) que enseña a
-jugar al truco argentino y deja practicar contra la CPU, sin servidor ni internet.
-
-Las reglas son las mismas del juego en red
-[nextsigner/truco](https://github.com/nextsigner/truco): `Truco.js` y las cartas
-de `imgs/` están copiados de ahí, sin cambios.
-
-## Cómo usarlo
+Prueba de un reproductor 3D para [Runik](https://github.com/nextsigner/runik):
+el caballo "Lucky Chestnut" (STL de Meshy AI) galopando sobre una pista.
+Es el primer paso para un juego de carreras de caballos.
 
 En Runik abrí `https://github.com/nextsigner/Nico`.
 
-- **Aprender a jugar**: 11 lecciones cortas con ejemplos de cartas
-  (qué carta le gana a cuál, bazas, envido, truco, flor, irse al mazo,
-  tanteador con fósforos, cómo se usa la app y consejos para ganar).
-  La app recuerda en qué lección quedaste.
-- **Jugar contra la CPU**: partida a 15 o a 30, con flor o sin flor.
-  - Tocá una carta con borde amarillo para jugarla.
-  - Los botones muestran solo lo que se puede hacer en ese momento.
-  - El cuadro **Consejo** dice qué conviene hacer y por qué.
-  - Al terminar cada mano se ven las cartas que tenía la CPU.
-  - "Lo que pasó" muestra los últimos cantos y jugadas.
-  - Con Qt Text to Speech en Runik, los cantos se dicen en voz alta.
-- **Opciones**: tu nombre, a cuántos puntos, con o sin flor, consejos sí/no,
-  voz sí/no, cartas con dibujo o simples y grandes.
+## Cómo se usa
 
-Texto grande, en negrita, blanco sobre fondo negro. Funciona con TalkBack.
+- **Un dedo**: girar la vista alrededor del caballo.
+- **Dos dedos** (o la rueda del mouse): zoom.
+- **⏸ Pausa / ▶ Correr**: frena o arranca el galope.
+- **− / +**: velocidad (Paso, Trote, Galope, A fondo).
+- **Girar**: la cámara da vueltas sola.
+- **Centrar**: vuelve a la vista inicial.
 
-## La CPU
+Texto grande, en negrita, blanco sobre fondo negro. Los botones funcionan con TalkBack.
 
-`Cpu.js` mira el estado de `Truco.js` y decide:
+## Cómo está hecho
 
-- **Cartas**: si el rival ya tiró, le gana con la más baja que alcance (o tira
-  la más baja si no puede ganar). En la primera tira la del medio.
-- **Envido**: canta con 27 o más (real envido con 31+), quiere con 27+
-  (25+ si es mano) y solo quiere la falta con 31+.
-- **Truco**: calcula sus chances según las bazas ganadas y las cartas que le
-  quedan; canta, quiere, sube o no quiere según eso.
-- **Flor**: la canta siempre (es obligatoria); contraflor con 33.
-- A veces miente (canta o quiere sin tener), como una persona.
+- El STL original (717 mil triángulos) se simplificó a unos 94 mil y se separó
+  en 6 partes: cuerpo, cabeza y las 4 patas (`caballo/*.mesh`).
+- Los `.mesh` son el formato nativo de Qt Quick 3D, así que no hace falta
+  ningún módulo extra en Runik (solo `QtQuick3D`).
+- Cada pata gira desde la cadera o el hombro con un desfase distinto
+  (galope de 4 tiempos); el cuerpo sube y baja y la cabeza cabecea.
+- `herramientas/stl_a_mesh.py` es el script que hizo la conversión
+  (`python3 stl_a_mesh.py caballo.stl carpeta_salida 0.45`).
 
-Los consejos usan la misma lógica, pero sin mentir ni jugar al azar.
-
-## Archivos
-
-- `main.qml`: lanzador mínimo. Carga `Tutorial.qml` y, si falla, muestra el
-  error en pantalla para copiarlo.
-- `Tutorial.qml`: menú, lecciones y partida contra la CPU.
-- `Lecciones.js`: el texto de las lecciones (editable a mano).
-- `Cpu.js`: la CPU y los consejos.
-- `Truco.js`: las reglas (copiado de nextsigner/truco).
-- `imgs/`: las cartas españolas.
+El tutorial de truco que estaba antes sigue en el historial del repo
+(commit `2c331af`) y las reglas están en [nextsigner/truco](https://github.com/nextsigner/truco).
