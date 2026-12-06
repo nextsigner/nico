@@ -4,6 +4,8 @@ import QtQuick3D
 // Carrera de 5 caballos. Pista recta con largada (z = 0) y llegada (z = largo).
 // Cada caballo cambia de velocidad al azar durante la carrera y tiene un remate final
 // propio, así que el ganador sale aleatorio. Antes de largar se puede elegir un caballo.
+// Apuestas desde cualquier navegador de la red: la app levanta un servidor HTTP (Runik,
+// import runik.ServidorHttp) que sirve web/index.html y responde /api/estado y /api/apostar.
 
 Item {
     id: r
@@ -25,6 +27,16 @@ Item {
     property var fases: [0, 1.3, 2.6, 3.9, 5.2]
     property var orden: []                      // índices en orden de llegada
     property string ranking: ""
+    property var posiciones: [1, 2, 3, 4, 5]
+
+    // ---------- Apuestas (fichas, mientras la app esté abierta) ----------
+    property var jugadores: ({})                // nombre -> fichas
+    property var apuestas: []                   // {nombre, caballo, monto}
+    property var resultados: ({})               // nombre -> {gano, cambio}
+    readonly property var montosValidos: [10, 20, 50, 100]
+    property var http: null
+    property string urlApuestas: ""
+    property string errorHttp: ""
     property real metrosFaltan: 1000
 
     // internos (no hace falta que avisen cambios)
@@ -43,6 +55,95 @@ Item {
     property var voz: null
     Component.onCompleted: {
         try { voz = Qt.createQmlObject('import QtTextToSpeech; TextToSpeech { }', r, "voz") } catch (e) { voz = null }
+        iniciarServidor()
+    }
+
+    // ---------- Servidor HTTP de apuestas ----------
+    function iniciarServidor() {
+        try {
+            http = Qt.createQmlObject('import runik.ServidorHttp 1.0; ServidorHttp { puerto: 8080 }', r, "http")
+        } catch (e) {
+            http = null
+            errorHttp = "Este Runik no tiene servidor HTTP: actualizá el APK"
+            return
+        }
+        let web = Qt.resolvedUrl("web/").toString()
+        if (web.startsWith("file:") || web.startsWith("qrc:")) {
+            http.carpeta = web
+        } else {
+            // la app se está cargando desde la red: bajar la página y servirla desde memoria
+            let x = new XMLHttpRequest()
+            x.onreadystatechange = function() {
+                if (x.readyState === XMLHttpRequest.DONE && x.status === 200)
+                    http.ponerArchivo("/index.html", x.responseText, "text/html; charset=utf-8")
+            }
+            x.open("GET", web + "index.html")
+            x.send()
+        }
+        http.manejador = function(p) { return r.api(p) }
+        if (http.escuchar()) {
+            urlApuestas = http.direcciones.length > 0 ? http.direcciones[0] : "http://IP-del-celular:8080"
+        } else {
+            errorHttp = http.error
+        }
+    }
+
+    function fichasDe(nombre) {
+        if (jugadores[nombre] === undefined) return 100
+        return jugadores[nombre]
+    }
+
+    function api(p) {
+        if (p.ruta === "/api/estado") {
+            let n = (p.consulta.nombre || "").trim()
+            let yo = {}
+            if (n !== "") {
+                yo.fichas = fichasDe(n)
+                yo.apuesta = apuestas.find(a => a.nombre === n) || null
+                yo.resultado = resultados[n] || null
+            }
+            let cab = []
+            for (let i = 0; i < 5; i++) cab.push({ numero: i + 1, nombre: nombres[i], color: colores[i] })
+            return { cuerpo: {
+                estado: estado, cuenta: cuenta, faltan: Math.round(metrosFaltan),
+                posiciones: posiciones, orden: orden.map(i => i + 1),
+                ganador: orden.length > 0 ? orden[0] + 1 : 0,
+                caballos: cab, apuestas: apuestas, yo: yo
+            } }
+        }
+        if (p.ruta === "/api/apostar" && p.metodo === "POST") {
+            let d = p.json || {}
+            let n = String(d.nombre || "").trim().substring(0, 20)
+            let c = parseInt(d.caballo), m = parseInt(d.monto)
+            if (estado !== "eligiendo") return { cuerpo: { ok: false, mensaje: "Las apuestas están cerradas." } }
+            if (n === "") return { estado: 400, cuerpo: { ok: false, mensaje: "Falta el nombre." } }
+            if (!(c >= 1 && c <= 5)) return { estado: 400, cuerpo: { ok: false, mensaje: "Caballo inválido." } }
+            if (montosValidos.indexOf(m) < 0) return { estado: 400, cuerpo: { ok: false, mensaje: "Monto inválido." } }
+            let j = Object.assign({}, jugadores)
+            if (j[n] === undefined || j[n] < 10) j[n] = 100          // empieza (o vuelve a empezar) con 100
+            if (m > j[n]) return { cuerpo: { ok: false, mensaje: "No te alcanzan las fichas (tenés " + j[n] + ")." } }
+            jugadores = j
+            let nueva = apuestas.filter(a => a.nombre !== n)
+            nueva.push({ nombre: n, caballo: c, monto: m })
+            apuestas = nueva
+            decir(n + " apostó " + m + " al " + c)
+            return { cuerpo: { ok: true, mensaje: "Apostaste " + m + " fichas al " + c + " " + nombres[c - 1] + ".", fichas: j[n] } }
+        }
+        if (p.ruta.startsWith("/api/")) return { estado: 404, cuerpo: { ok: false, mensaje: "Ruta desconocida" } }
+        return undefined      // archivos de web/
+    }
+
+    function liquidar() {
+        if (orden.length === 0) return
+        let j = Object.assign({}, jugadores), res = {}
+        for (const a of apuestas) {
+            let gano = (a.caballo - 1) === orden[0]
+            let cambio = gano ? a.monto * 4 : -a.monto      // cobra 5 veces lo apostado
+            j[a.nombre] = fichasDe(a.nombre) + cambio
+            res[a.nombre] = { gano: gano, cambio: cambio }
+        }
+        jugadores = j
+        resultados = res
     }
     function decir(t) { if (voz) { try { voz.say(t) } catch (e) {} } }
 
@@ -51,6 +152,9 @@ Item {
         zs = [-50, -50, -50, -50, -50]
         vs = [0, 0, 0, 0, 0]
         orden = []
+        posiciones = [1, 2, 3, 4, 5]
+        apuestas = []
+        resultados = ({})
         llego = [false, false, false, false, false]
         ranking = ""
         metrosFaltan = largo * metrosPorUnidad
@@ -119,6 +223,7 @@ Item {
         let txt = []
         for (let k = 0; k < 5; k++) txt.push((k + 1) + "º " + (idx[k] + 1))
         ranking = txt.join("  ")
+        posiciones = idx.map(i => i + 1)
         let punta = Math.max.apply(null, z) + 50
         metrosFaltan = Math.max(0, (largo - punta) * metrosPorUnidad)
 
@@ -294,6 +399,27 @@ Item {
                 Accessible.name: text
             }
             Text {
+                visible: r.estado === "eligiendo"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WrapAnywhere
+                color: r.errorHttp !== "" ? "#ffb080" : "#ffd040"
+                font.bold: true; font.pixelSize: r.fs
+                text: r.errorHttp !== "" ? r.errorHttp : ("Apuestas en el navegador:\n" + r.urlApuestas)
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+            Text {
+                visible: r.estado === "eligiendo" && r.apuestas.length > 0
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                color: "white"; font.bold: true; font.pixelSize: r.fs
+                text: r.apuestas.map(a => a.nombre + " → " + a.caballo + " (" + a.monto + ")").join("   ")
+                Accessible.role: Accessible.StaticText
+                Accessible.name: "Apuestas: " + text
+            }
+            Text {
                 visible: r.estado === "carrera"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
@@ -385,6 +511,19 @@ Item {
                     Accessible.role: Accessible.StaticText; Accessible.name: text
                 }
             }
+            Repeater {
+                model: r.estado === "fin" ? r.apuestas : []
+                delegate: Text {
+                    required property var modelData
+                    readonly property var rr: r.resultados[modelData.nombre]
+                    width: res.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                    color: rr && rr.gano ? "#80ff80" : "#ffb080"
+                    font.bold: true; font.pixelSize: r.fs
+                    text: modelData.nombre + (rr ? (rr.gano ? " ganó " + rr.cambio : " perdió " + (-rr.cambio)) : "")
+                          + " · tiene " + r.fichasDe(modelData.nombre)
+                    Accessible.role: Accessible.StaticText; Accessible.name: text
+                }
+            }
             BotonG {
                 anchors.horizontalCenter: parent.horizontalCenter
                 texto: "Otra carrera"
@@ -394,6 +533,7 @@ Item {
     }
 
     onEstadoChanged: {
+        if (estado === "fin") liquidar()
         if (estado === "fin" && orden.length > 0 && elegido > 0)
             decir(orden[0] === elegido - 1 ? "¡Ganaste!" : "Perdiste. Tu caballo llegó " + (orden.indexOf(elegido - 1) + 1) + "º")
     }

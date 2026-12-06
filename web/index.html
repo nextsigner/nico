@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apuestas · Carrera de caballos</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #000; color: #fff; font-family: system-ui, sans-serif; font-weight: 700; font-size: 22px; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 30px; margin: 8px 0 4px; }
+  .estado { font-size: 28px; padding: 14px; border: 3px solid #fff; border-radius: 12px; margin: 12px 0; text-align: center; }
+  .grande { font-size: 56px; }
+  label { display: block; margin: 16px 0 6px; }
+  input { width: 100%; font: inherit; padding: 12px; background: #000; color: #fff; border: 2px solid #fff; border-radius: 10px; }
+  .fila { display: flex; flex-wrap: wrap; gap: 10px; }
+  button { font: inherit; color: #fff; background: #000; border: 2px solid #fff; border-radius: 10px; padding: 12px 16px; cursor: pointer; display: inline-flex; align-items: center; gap: 10px; }
+  button.marcado { border: 5px solid #ffd040; background: #303030; }
+  button:disabled { opacity: .4; cursor: default; }
+  .punto { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; display: inline-block; }
+  #apostar { width: 100%; justify-content: center; font-size: 28px; margin-top: 18px; padding: 16px; }
+  .msg { min-height: 1.4em; margin: 10px 0; color: #ffd040; }
+  ul { list-style: none; padding: 0; margin: 6px 0; }
+  li { padding: 6px 0; border-bottom: 1px solid #333; }
+  .bien { color: #80ff80; } .mal { color: #ffb080; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🐎 Carrera de caballos</h1>
+  <div class="estado" id="estado" role="status" aria-live="polite">Conectando…</div>
+
+  <div id="resultado" class="estado" style="display:none" aria-live="polite"></div>
+
+  <label for="nombre">Tu nombre</label>
+  <input id="nombre" maxlength="20" autocomplete="nickname" placeholder="Ej: Nico">
+  <div id="fichas" style="margin-top:8px"></div>
+
+  <label>Elegí un caballo</label>
+  <div class="fila" id="caballos"></div>
+
+  <label>¿Cuántas fichas?</label>
+  <div class="fila" id="montos"></div>
+
+  <button id="apostar">Apostar</button>
+  <div class="msg" id="msg" role="alert"></div>
+
+  <label>Apuestas de esta carrera</label>
+  <ul id="apuestas"></ul>
+  <p style="font-size:18px;color:#bbb">Si tu caballo gana, cobrás 5 veces lo que apostaste.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let caballo = 0, monto = 10, ultimo = null, enviando = false;
+const MONTOS = [10, 20, 50, 100];
+
+$("nombre").value = localStorage.getItem("nombre") || "";
+$("nombre").addEventListener("input", () => { localStorage.setItem("nombre", $("nombre").value.trim()); actualizar(); });
+
+function botonesMontos() {
+  $("montos").innerHTML = "";
+  for (const m of MONTOS) {
+    const b = document.createElement("button");
+    b.textContent = m;
+    b.className = m === monto ? "marcado" : "";
+    b.setAttribute("aria-pressed", m === monto);
+    b.onclick = () => { monto = m; botonesMontos(); };
+    $("montos").appendChild(b);
+  }
+}
+botonesMontos();
+
+function botonesCaballos(lista, abiertas) {
+  $("caballos").innerHTML = "";
+  for (const c of lista) {
+    const b = document.createElement("button");
+    b.innerHTML = `<span class="punto" style="background:${c.color}"></span>${c.numero} ${c.nombre}`;
+    b.className = c.numero === caballo ? "marcado" : "";
+    b.setAttribute("aria-pressed", c.numero === caballo);
+    b.disabled = !abiertas;
+    b.onclick = () => { caballo = c.numero; botonesCaballos(lista, abiertas); };
+    $("caballos").appendChild(b);
+  }
+}
+
+async function apostar() {
+  const nombre = $("nombre").value.trim();
+  if (!nombre) { $("msg").textContent = "Escribí tu nombre."; return; }
+  if (!caballo) { $("msg").textContent = "Elegí un caballo."; return; }
+  enviando = true;
+  try {
+    const r = await fetch("/api/apostar", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nombre, caballo, monto }) });
+    const d = await r.json();
+    $("msg").textContent = d.mensaje;
+  } catch (e) { $("msg").textContent = "No se pudo conectar con la carrera."; }
+  enviando = false;
+  actualizar();
+}
+$("apostar").onclick = apostar;
+
+async function actualizar() {
+  try {
+    const nombre = encodeURIComponent($("nombre").value.trim());
+    const r = await fetch("/api/estado?nombre=" + nombre, { cache: "no-store" });
+    const d = await r.json();
+    pintar(d);
+  } catch (e) {
+    $("estado").textContent = "Sin conexión con la carrera…";
+  }
+}
+
+function pintar(d) {
+  const abiertas = d.estado === "eligiendo";
+  let t;
+  if (d.estado === "eligiendo") t = "Apuestas abiertas";
+  else if (d.estado === "cuenta") t = `<span class="grande">${d.cuenta}</span>`;
+  else if (d.estado === "carrera") t = d.ganador ? `¡Ganó el ${d.ganador}!` : `¡Largaron! Faltan ${d.faltan} m<br>` + d.posiciones.map((n, i) => `${i + 1}º ${n}`).join("&nbsp;&nbsp;");
+  else t = d.ganador ? `Ganó el ${d.ganador}, ${d.caballos[d.ganador - 1].nombre}` : "Terminó";
+  $("estado").innerHTML = t;
+
+  if (JSON.stringify(d.caballos) + abiertas !== ultimo) { ultimo = JSON.stringify(d.caballos) + abiertas; botonesCaballos(d.caballos, abiertas); }
+  $("apostar").disabled = !abiertas || enviando;
+
+  const yo = d.yo || {};
+  $("fichas").textContent = yo.fichas !== undefined ? `Tenés ${yo.fichas} fichas` : "Empezás con 100 fichas";
+
+  const res = $("resultado");
+  if (d.estado === "fin" && yo.resultado) {
+    res.style.display = "block";
+    res.className = "estado " + (yo.resultado.gano ? "bien" : "mal");
+    res.textContent = yo.resultado.gano ? `¡Ganaste ${yo.resultado.cambio} fichas!` : `Perdiste ${-yo.resultado.cambio} fichas`;
+  } else res.style.display = "none";
+
+  $("apuestas").innerHTML = d.apuestas.length ? d.apuestas.map(a =>
+    `<li>${esc(a.nombre)} → ${a.caballo} ${d.caballos[a.caballo - 1].nombre} (${a.monto})</li>`).join("") : "<li>Todavía nadie apostó</li>";
+}
+function esc(s) { return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+actualizar();
+setInterval(actualizar, 700);
+</script>
+</body>
+</html>
