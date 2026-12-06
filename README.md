@@ -13,6 +13,7 @@ En Runik abrí `https://github.com/nextsigner/Nico`.
 - **⏸ Pausa / ▶ Correr**: frena o arranca el galope.
 - **− / +**: velocidad (Paso, Trote, Galope, A fondo).
 - **Girar**: la cámara da vueltas sola.
+- **Textura**: foto / volteada / sin textura (si la foto se ve patas arriba, tocá "volteada").
 - **Centrar**: vuelve a la vista inicial.
 
 Texto grande, en negrita, blanco sobre fondo negro. Los botones funcionan con TalkBack.
@@ -25,6 +26,8 @@ Texto grande, en negrita, blanco sobre fondo negro. Los botones funcionan con Ta
   ningún módulo extra en Runik (solo `QtQuick3D`).
 - Cada pata gira desde la cadera o el hombro con un desfase distinto
   (galope de 4 tiempos); el cuerpo sube y baja y la cabeza cabecea.
+- La textura (`caballo/textura.jpg`) es la foto del caballo de costado, proyectada
+  sobre los dos lados; en el lado izquierdo la zona del 7 está espejada para que se lea bien.
 - `herramientas/stl_a_mesh.py` es el script que hizo la conversión
   (`python3 stl_a_mesh.py caballo.stl carpeta_salida 0.45`).
 

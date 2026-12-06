@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick3D
 
 // Reproductor 3D del caballo "Lucky Chestnut" (STL de Meshy AI convertido a .mesh de Qt Quick 3D).
+// La textura es la foto de costado proyectada sobre los dos lados (en el izquierdo el 7 está espejado para leerse bien).
 // El caballo está separado en 6 partes: cuerpo, cabeza y 4 patas. Cada pata gira desde la cadera
 // o el hombro para simular el galope. La pista se mueve hacia atrás y el caballo queda en el lugar.
 // Un dedo: girar la vista. Dos dedos (o la rueda del mouse): zoom.
@@ -20,6 +21,7 @@ Item {
     property real pitch: -12
     property real dist: 230
     property bool giroAuto: false
+    property int modoTextura: 0           // 0 foto, 1 foto volteada, 2 sin textura
 
     readonly property real g2r: Math.PI / 180
 
@@ -123,9 +125,17 @@ Item {
         }
 
         // ---------- Caballo ----------
+        Texture {
+            id: texPelo
+            source: Qt.resolvedUrl("caballo/textura.jpg")
+            flipV: r.modoTextura === 1
+            generateMipmaps: true
+            mipFilter: Texture.Linear
+        }
         PrincipledMaterial {
             id: pelo
-            baseColor: "#8a4b22"
+            baseColor: r.modoTextura === 2 ? "#8a4b22" : "white"
+            baseColorMap: r.modoTextura === 2 ? null : texPelo
             roughness: 0.75
             metalness: 0
             cullMode: Material.NoCulling
@@ -229,6 +239,11 @@ Item {
             }
             BotonG { texto: "+"; nombre: "Más rápido"; onClick: r.velocidad = Math.min(2.0, r.velocidad + 0.25) }
             BotonG { texto: r.giroAuto ? "Girar: sí" : "Girar: no"; nombre: r.giroAuto ? "Dejar de girar la vista" : "Girar la vista sola"; onClick: r.giroAuto = !r.giroAuto }
+            BotonG {
+                texto: ["Textura: foto", "Textura: volteada", "Textura: no"][r.modoTextura]
+                nombre: ["Textura de foto. Tocar para voltearla", "Textura volteada. Tocar para sacarla", "Sin textura. Tocar para poner la foto"][r.modoTextura]
+                onClick: r.modoTextura = (r.modoTextura + 1) % 3
+            }
             BotonG { texto: "Centrar"; nombre: "Centrar la vista"; onClick: r.centrar() }
             BotonG { texto: "Salir"; nombre: "Salir"; onClick: Qt.quit() }
         }
