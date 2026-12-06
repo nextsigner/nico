@@ -10,13 +10,16 @@ En Runik abrí `https://github.com/nextsigner/Nico`.
 
 1. En el celular, arriba aparece la dirección de apuestas (ej. `http://192.168.1.40:8080`).
 2. Cada jugador la abre en su navegador y apuesta desde ahí (el celular ya no elige caballo).
-3. Cuando apostaron todos los conectados, se habilita **▶ Largar**: cuenta 3, 2, 1 y largan.
+3. Cuando apostaron todos los conectados, la carrera larga sola (cuenta 3, 2, 1).
+   Si no hay nadie conectado, se larga con **▶ Largar**.
+   Durante la carrera, un cuadro abajo muestra las apuestas y en qué puesto va cada caballo apostado.
 4. En los últimos 2 segundos la cámara se pone horizontal sobre la línea de llegada,
    como una foto de llegada, para ver bien quién pasa primero.
 5. Al terminar aparece el orden de llegada y cuánto ganó o perdió cada apostador.
    **Otra carrera** vuelve a empezar.
 
 Hay gradas con público del lado de enfrente y música de fondo (botón **♪ Música**).
+La música sale por el Bluetooth o los auriculares si están conectados; abajo dice por dónde suena.
 
 ## Apuestas desde el navegador
 

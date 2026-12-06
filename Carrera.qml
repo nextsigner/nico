@@ -38,6 +38,12 @@ Item {
     property var enLinea: []                    // nombres con la página abierta (consultaron hace < 4 s)
     readonly property var faltanApostar: enLinea.filter(n => !apuestas.some(a => a.nombre === n))
     readonly property bool puedeLargar: faltanApostar.length === 0
+    // cuando apostaron todos los conectados, larga solo (después de una pausa corta)
+    readonly property bool listosTodos: estado === "eligiendo" && enLinea.length > 0 && faltanApostar.length === 0
+    onListosTodosChanged: {
+        if (listosTodos) { decir("Apostaron todos"); largadaAuto.restart() }
+        else largadaAuto.stop()
+    }
     property var http: null
     property string urlApuestas: ""
     property string errorHttp: ""
@@ -65,9 +71,43 @@ Item {
         source: Qt.resolvedUrl("musica/galope.ogg")
         loops: MediaPlayer.Infinite
         audioOutput: AudioOutput {
+            id: salida
             volume: !r.musicaOn ? 0 : ((r.estado === "carrera" || r.estado === "cuenta") ? 0.8 : 0.3)
         }
-        Component.onCompleted: play()
+        Component.onCompleted: { r.elegirSalida(); play() }
+    }
+    // Salida de audio: si hay un dispositivo Bluetooth (o auriculares) se usa ese.
+    // Qt fija la salida al crear el AudioOutput y no sigue sola los cambios de Android,
+    // así que se vuelve a elegir cada vez que cambia la lista de dispositivos.
+    MediaDevices {
+        id: dispositivos
+        onAudioOutputsChanged: r.elegirSalida()
+        onDefaultAudioOutputChanged: r.elegirSalida()
+    }
+    property string nombreSalida: ""
+    function elegirSalida() {
+        let outs = dispositivos.audioOutputs
+        let elegido = null
+        const prefer = [/bluetooth|a2dp|\bbt\b|buds|airpods|headset|auricular|headphone/i, /usb/i]
+        for (const re of prefer) {
+            for (let i = 0; i < outs.length && !elegido; i++)
+                if (re.test(outs[i].description) || re.test(String(outs[i].id))) elegido = outs[i]
+            if (elegido) break
+        }
+        if (!elegido) {
+            // cualquier salida que no sea el parlante o el auricular del propio celular
+            const interno = /built.?in|speaker|altavoz|earpiece|telephon|interno|phone/i
+            for (let i = 0; i < outs.length && !elegido; i++)
+                if (!interno.test(outs[i].description)) elegido = outs[i]
+        }
+        if (!elegido) elegido = dispositivos.defaultAudioOutput
+        let antes = nombreSalida
+        salida.device = elegido
+        nombreSalida = elegido.description
+        console.log("Audio por:", nombreSalida, "| disponibles:", outs.map(o => o.description).join(", "))
+        if (antes !== "" && antes !== nombreSalida && musica.playbackState === MediaPlayer.PlayingState) {
+            musica.pause(); musica.play()     // reabrir la salida en el dispositivo nuevo
+        }
     }
 
     // ---------- Voz (si Runik tiene Qt Text to Speech) ----------
@@ -101,10 +141,28 @@ Item {
         }
         http.manejador = function(p) { return r.api(p) }
         if (http.escuchar()) {
-            urlApuestas = http.direcciones.length > 0 ? http.direcciones[0] : "http://IP-del-celular:8080"
+            actualizarUrl()
         } else {
             errorHttp = http.error
         }
+    }
+
+    // La IP de la red de la casa: 192.168.x.x antes que 10.x, 172.x u otras (datos móviles, VPN).
+    // Runik nuevo ya las devuelve ordenadas (Wi-Fi primero); esto cubre también al APK anterior.
+    function rangoIp(ip) {
+        if (ip.startsWith("192.168.")) return 0
+        if (ip.startsWith("10.")) return 1
+        let p = ip.split(".").map(Number)
+        if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return 2
+        return 3
+    }
+    function actualizarUrl() {
+        if (!http || !http.escuchando) return
+        let ips = http.ipsLocales()
+        if (ips.length === 0) { urlApuestas = "Conectá el celular al Wi-Fi"; return }
+        let mejor = ips.map((ip, i) => ({ ip: ip, i: i })).sort((a, b) => rangoIp(a.ip) - rangoIp(b.ip) || a.i - b.i)[0].ip
+        let u = "http://" + mejor + ":" + http.puerto
+        if (u !== urlApuestas) urlApuestas = u
     }
 
     function fichasDe(nombre) {
@@ -115,7 +173,7 @@ Item {
     Timer {
         // cada segundo: quién sigue con la página abierta
         interval: 1000; repeat: true; running: true
-        onTriggered: r.revisarEnLinea()
+        onTriggered: { r.revisarEnLinea(); r.actualizarUrl() }
     }
     function revisarEnLinea() {
         let ahora = Date.now(), l = []
@@ -200,7 +258,14 @@ Item {
         camaraMeta = false; camK = 0
         estado = "eligiendo"
     }
+    Timer {
+        id: largadaAuto
+        interval: 2500
+        onTriggered: if (r.listosTodos) r.largar()
+    }
+
     function largar() {
+        largadaAuto.stop()
         if (!puedeLargar) {
             decir("Falta que apueste " + faltanApostar.join(", "))
             return
@@ -488,7 +553,7 @@ Item {
                 color: "white"; font.bold: true
                 font.pixelSize: r.estado === "cuenta" ? r.fs * 2.2 : r.fs * 1.2
                 text: {
-                    if (r.estado === "eligiendo") return "Apuestas abiertas"
+                    if (r.estado === "eligiendo") return r.listosTodos ? "¡Apostaron todos! Ya largan…" : "Apuestas abiertas"
                     if (r.estado === "cuenta") return String(r.cuenta)
                     if (r.orden.length > 0) return "¡Ganó el " + (r.orden[0] + 1) + "!"
                     return "¡Largaron!  Faltan " + Math.round(r.metrosFaltan) + " m"
@@ -568,6 +633,54 @@ Item {
                     onClick: r.musicaOn = !r.musicaOn
                 }
                 BotonG { texto: "Salir"; onClick: Qt.quit() }
+            }
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                color: "white"; font.bold: true; font.pixelSize: r.fs * 0.85
+                text: "Sonido por: " + (r.nombreSalida || "?")
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+        }
+    }
+
+    // ---------- Cuadro de apuestas durante la carrera ----------
+    Rectangle {
+        visible: (r.estado === "cuenta" || r.estado === "carrera") && r.apuestas.length > 0
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: r.fs * 0.5
+        anchors.bottomMargin: r.SafeArea.margins.bottom + r.fs * 0.5
+        width: Math.min(parent.width - r.fs * 4, colAp.implicitWidth + r.fs * 1.2)
+        height: colAp.height + r.fs
+        radius: r.fs * 0.4
+        color: "#d0000000"
+        border.color: "white"
+        border.width: 2
+        Column {
+            id: colAp
+            x: r.fs * 0.6; y: r.fs * 0.5
+            spacing: r.fs * 0.25
+            Text { text: "Apuestas"; color: "#ffd040"; font.bold: true; font.pixelSize: r.fs; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Repeater {
+                model: r.apuestas
+                delegate: Row {
+                    required property var modelData
+                    readonly property int puesto: r.posiciones.indexOf(modelData.caballo) + 1
+                    spacing: r.fs * 0.35
+                    Rectangle {
+                        width: r.fs * 0.8; height: width; radius: width / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: r.colores[modelData.caballo - 1]; border.color: "white"; border.width: 2
+                    }
+                    Text {
+                        color: "white"; font.bold: true; font.pixelSize: r.fs
+                        text: modelData.nombre + " → " + modelData.caballo + " (" + modelData.monto + ")"
+                              + (r.estado === "carrera" ? "  va " + puesto + "º" : "")
+                        Accessible.role: Accessible.StaticText; Accessible.name: text
+                    }
+                }
             }
         }
     }
