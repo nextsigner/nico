@@ -135,6 +135,13 @@ Item {
         }
     }
 
+    // ---------- Disparo de largada (ver herramientas/disparo.py) ----------
+    MediaPlayer {
+        id: disparo
+        source: Qt.resolvedUrl("sonidos/disparo.wav")
+        audioOutput: AudioOutput { device: salida.device; volume: 1.0 }
+    }
+
     // ---------- Voz (si Runik tiene Qt Text to Speech) ----------
     property var voz: null
     Component.onCompleted: {
@@ -340,7 +347,7 @@ Item {
         onTriggered: {
             r.cuenta--
             if (r.cuenta > 0) { r.decir(String(r.cuenta)) }
-            else { stop(); r.estado = "carrera"; r.decir("¡Largaron!") }
+            else { stop(); disparo.stop(); disparo.play(); r.estado = "carrera"; r.decir("¡Largaron!") }
         }
     }
 
@@ -459,17 +466,41 @@ Item {
         DirectionalLight { eulerRotation.x: -25; eulerRotation.y: 120; brightness: 0.45 }
         DirectionalLight { eulerRotation.x: 60; brightness: 0.15 }
 
-        // pasto
+        // pasto (textura repetida en espejo, así no se notan las uniones; una baldosa = 80 unidades)
         Model {
             source: "#Rectangle"; eulerRotation.x: -90; y: -0.5; z: r.largo / 2
             scale: Qt.vector3d(30, (r.largo + 3000) / 100, 1)
-            materials: PrincipledMaterial { baseColor: "#2f6a2a"; roughness: 1 }
+            materials: PrincipledMaterial {
+                baseColor: "#d8d8d8"
+                baseColorMap: Texture {
+                    source: Qt.resolvedUrl("suelo/pasto.jpg")
+                    tilingModeHorizontal: Texture.MirroredRepeat
+                    tilingModeVertical: Texture.MirroredRepeat
+                    scaleU: 3000 / 80
+                    scaleV: (r.largo + 3000) / 80
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                roughness: 1
+            }
         }
-        // pista de tierra
+        // pista de tierra (una baldosa = 60 unidades). Las líneas de los carriles van encima (y: 0.3).
         Model {
             source: "#Rectangle"; eulerRotation.x: -90; y: 0; z: r.largo / 2
             scale: Qt.vector3d(3.3, (r.largo + 800) / 100, 1)
-            materials: PrincipledMaterial { baseColor: "#6b4a2c"; roughness: 1 }
+            materials: PrincipledMaterial {
+                baseColor: "#c8bcb0"
+                baseColorMap: Texture {
+                    source: Qt.resolvedUrl("suelo/tierra.jpg")
+                    tilingModeHorizontal: Texture.MirroredRepeat
+                    tilingModeVertical: Texture.MirroredRepeat
+                    scaleU: 330 / 60
+                    scaleV: (r.largo + 800) / 60
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                roughness: 1
+            }
         }
         // líneas de los carriles
         Repeater3D {
@@ -479,7 +510,7 @@ Item {
                 source: "#Rectangle"; eulerRotation.x: -90; y: 0.3; z: r.largo / 2
                 x: -131.25 + 52.5 * index
                 scale: Qt.vector3d(0.012, r.largo / 100, 1)
-                materials: PrincipledMaterial { baseColor: "#c8b89a"; roughness: 1 }
+                materials: PrincipledMaterial { baseColor: "#f0e8d8"; roughness: 1 }
             }
         }
         // barandas blancas
@@ -597,6 +628,8 @@ Item {
                 z: r.zs[index]
                 fase: r.fases[index]
                 intensidad: Math.min(1, r.vs[index] / 143)
+                // el que va primero brilla un 30 % más
+                brillo: (r.estado === "carrera" || r.estado === "fin") && r.posiciones[0] === r.enCarrera[index] ? 0.3 : 0
             }
         }
     }

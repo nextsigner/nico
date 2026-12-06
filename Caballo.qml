@@ -10,17 +10,22 @@ Node {
     property real fase: 0
     property real intensidad: 0
     property bool voltearTextura: false
+    property real brillo: 0          // 0.3 = 30 % más de brillo (se suma la propia textura como luz)
 
     function pata(desfase, amplitud) { return amplitud * Math.sin(fase + desfase) * intensidad }
 
+    Texture {
+        id: texPelo
+        source: Qt.resolvedUrl("caballo/textura" + c.numero + ".jpg")
+        flipV: c.voltearTextura
+        generateMipmaps: true
+        mipFilter: Texture.Linear
+    }
     PrincipledMaterial {
         id: pelo
-        baseColorMap: Texture {
-            source: Qt.resolvedUrl("caballo/textura" + c.numero + ".jpg")
-            flipV: c.voltearTextura
-            generateMipmaps: true
-            mipFilter: Texture.Linear
-        }
+        baseColorMap: texPelo
+        emissiveMap: texPelo
+        emissiveFactor: Qt.vector3d(c.brillo, c.brillo, c.brillo)
         roughness: 0.75
         metalness: 0
         cullMode: Material.NoCulling
