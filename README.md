@@ -1,7 +1,7 @@
 # Nico · Carrera de caballos
 
 Juego QML (Qt 6) para [Runik](https://github.com/nextsigner/runik):
-de 10 caballos, en cada carrera corren 5 elegidos al azar (en carriles mezclados) en una pista recta de 1000 m, con largada y llegada.
+de 10 caballos, en cada carrera corren 5 elegidos al azar (en carriles mezclados) en una pista recta de 1700 m, con largada y llegada.
 Gana uno al azar.
 
 En Runik abrí `https://github.com/nextsigner/Nico`.
@@ -11,10 +11,11 @@ En Runik abrí `https://github.com/nextsigner/Nico`.
 1. En el celular, abajo aparece la dirección para apostar (ej. `192.168.1.40:8080`).
 2. Cada jugador la abre en su navegador, pone su nombre, toca **Entrar** y apuesta
    (10, 20, 50, 100 o **Todo**) a uno de los 5 caballos que corren.
-3. Cuando apostaron todos los conectados, la carrera larga sola (cuenta 3, 2, 1).
+3. Cuando apostaron todos los conectados, la carrera larga sola (cuenta 3, 2, 1 y disparo).
    Si no hay nadie conectado, se larga con **▶ Largar**.
 4. Durante la carrera, un cuadro abajo muestra las apuestas y en qué puesto va cada caballo.
-   En los últimos 2 segundos la cámara se pone horizontal sobre la línea de llegada.
+   La carrera dura 25 segundos: los últimos 2 segundos van en cámara lenta (0,4x) y la
+   cámara se pone horizontal sobre la línea de llegada.
 5. Al terminar aparece el orden de llegada y cuánto ganó o perdió cada uno.
    La cámara enfoca al caballo ganador y el cuadro de resultados queda a la derecha.
    **Otra carrera (10)** arranca sola a los 10 segundos si nadie la toca.

@@ -17,7 +17,16 @@ Item {
     property real fs: 20
 
     // ---------- Datos de la carrera ----------
-    readonly property real largo: 3000          // unidades de pista (1000 m)
+    readonly property real largo: 5100          // unidades de pista (1700 m)
+    // duración: el ganador cruza a los 25 s reales = 20 s normales + sus últimos 2 s en
+    // cámara lenta a 0,4x (5 s). Un regulador ajusta la velocidad de todo el grupo
+    // (sin cambiar quién va adelante) para que el puntero llegue a los 22 s de carrera.
+    readonly property real tiempoCarrera: 22
+    readonly property real lento: 0.4
+    property real tCarrera: 0                   // segundos de carrera (tiempo de juego)
+    property real kVel: 1                       // multiplicador de velocidad del regulador
+    property real escalaTiempo: 1               // 1 normal, 0.4 cámara lenta
+    property real tGanador: -1                  // tCarrera cuando cruzó el ganador
     readonly property real metrosPorUnidad: 1 / 3
     readonly property real velBase: 195         // unidades por segundo (150 * 1.3)
     readonly property var nombres: ["Alazán", "Zaino", "Tordillo", "Moro", "Bayo",
@@ -97,7 +106,7 @@ Item {
         loops: MediaPlayer.Infinite
         audioOutput: AudioOutput {
             id: salida
-            volume: !r.musicaOn ? 0 : ((r.estado === "carrera" || r.estado === "cuenta") ? 0.8 : 0.3)
+            volume: !r.musicaOn ? 0 : (r.musicaBaja ? 0.08 : ((r.estado === "carrera" || r.estado === "cuenta") ? 0.7 : 0.3))
         }
         Component.onCompleted: { r.elegirSalida(); play() }
     }
@@ -136,6 +145,9 @@ Item {
     }
 
     // ---------- Disparo de largada (ver herramientas/disparo.py) ----------
+    // Al disparar, la música baja casi a cero 1,5 s para que el tiro se oiga bien fuerte.
+    property bool musicaBaja: false
+    Timer { id: subirMusica; interval: 1500; onTriggered: r.musicaBaja = false }
     MediaPlayer {
         id: disparo
         source: Qt.resolvedUrl("sonidos/disparo.wav")
@@ -316,6 +328,7 @@ Item {
         metrosFaltan = largo * metrosPorUnidad
         camZ = 0; camDist = camMin
         camaraMeta = false; camK = 0; camFoco = 0
+        tCarrera = 0; kVel = 1; escalaTiempo = 1; tGanador = -1
         estado = "eligiendo"
     }
     Timer {
@@ -347,12 +360,25 @@ Item {
         onTriggered: {
             r.cuenta--
             if (r.cuenta > 0) { r.decir(String(r.cuenta)) }
-            else { stop(); disparo.stop(); disparo.play(); r.estado = "carrera"; r.decir("¡Largaron!") }
+            else { stop(); r.musicaBaja = true; subirMusica.restart(); disparo.stop(); disparo.play(); r.estado = "carrera"; r.decir("¡Largaron!") }
         }
     }
 
-    function paso(dt) {
+    function paso(dtReal) {
+        // cámara lenta: desde que el puntero está a 2 s de la meta hasta un poco después de que cruza
+        let objetivoEsc = (camaraMeta && (tGanador < 0 || tCarrera - tGanador < 0.6)) ? lento : 1
+        escalaTiempo += (objetivoEsc - escalaTiempo) * Math.min(1, dtReal * (objetivoEsc < 1 ? 12 : 3))
+        let dt = dtReal * escalaTiempo
+        tCarrera += dt
         let z = zs.slice(), v = vs.slice(), f = fases.slice()
+        // regulador: que el puntero llegue a los 22 s de carrera
+        if (tCarrera > 3 && orden.length === 0) {
+            let li = 0
+            for (let i = 1; i < 5; i++) if (z[i] > z[li]) li = i
+            let necesita = (largo - (z[li] + 50)) / Math.max(0.3, tiempoCarrera - tCarrera)
+            let kObj = Math.min(1.5, Math.max(0.6, necesita / Math.max(v[li], 1)))
+            kVel += (kObj - kVel) * Math.min(1, dt * 2)
+        }
         let o = orden
         for (let i = 0; i < 5; i++) {
             let meta
@@ -367,11 +393,12 @@ Item {
                 meta = 0
             }
             v[i] += (meta - v[i]) * Math.min(1, dt * (llego[i] ? 0.8 : 1.2))
-            z[i] += v[i] * dt
-            f[i] += dt * (v[i] / velBase) * 2 * Math.PI * 2.08   // 1.6 trancos/s * 1.3
+            z[i] += v[i] * kVel * dt
+            f[i] += dt * (v[i] * kVel / velBase) * 2 * Math.PI * 2.08   // 1.6 trancos/s * 1.3
             if (!llego[i] && z[i] + 50 >= largo) {
                 llego[i] = true
                 o = o.concat([i])
+                if (o.length === 1) tGanador = tCarrera
                 if (o.length === 1) decir("¡Ganó el número " + enCarrera[i] + ", " + nombreDe(enCarrera[i]) + "!")
             }
         }
@@ -399,16 +426,16 @@ Item {
         let mx = Math.max.apply(null, z), mn = Math.min.apply(null, z)
         let centro = Math.min(largo, (mx + mn) / 2)
         let separacion = mx - mn
-        camZ += (centro - camZ) * Math.min(1, dt * 2)
-        camDist += (Math.max(camMin, separacion * 1.0 + 300) - camDist) * Math.min(1, dt * 1.5)
+        camZ += (centro - camZ) * Math.min(1, dtReal * 2)
+        camDist += (Math.max(camMin, separacion * 1.0 + 300) - camDist) * Math.min(1, dtReal * 1.5)
 
         // últimos 2 segundos: la cámara se va a la línea de llegada, horizontal
         if (!camaraMeta && orden.length === 0) {
             let li = 0
             for (let i = 1; i < 5; i++) if (z[i] > z[li]) li = i
-            if ((largo - (z[li] + 50)) / Math.max(v[li], 1) < 2) camaraMeta = true
+            if ((largo - (z[li] + 50)) / Math.max(v[li] * kVel, 1) < 2) camaraMeta = true
         }
-        camK += ((camaraMeta ? 1 : 0) - camK) * Math.min(1, dt * 5)
+        camK += ((camaraMeta ? 1 : 0) - camK) * Math.min(1, dtReal * 5)
 
         // fin: todos llegaron y frenaron bastante
         if (orden.length === 5 && Math.max.apply(null, v) < 25) estado = "fin"
@@ -538,7 +565,7 @@ Item {
         }
         // carteles de distancia cada 100 m (postes rojos)
         Repeater3D {
-            model: 9
+            model: Math.floor(r.largo / 300) - 1
             delegate: Model {
                 required property int index
                 source: "#Cube"
