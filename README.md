@@ -8,11 +8,15 @@ En Runik abrí `https://github.com/nextsigner/Nico`.
 
 ## Cómo se juega
 
-1. Elegí tu caballo (opcional): 1 Alazán, 2 Zaino, 3 Tordillo, 4 Moro, 5 Bayo.
-2. Tocá **▶ Largar**: cuenta 3, 2, 1 y largan.
-3. Arriba se ven los metros que faltan y las posiciones en vivo.
-4. Al terminar aparece el orden de llegada y si ganaste o perdiste.
+1. En el celular, arriba aparece la dirección de apuestas (ej. `http://192.168.1.40:8080`).
+2. Cada jugador la abre en su navegador y apuesta desde ahí (el celular ya no elige caballo).
+3. Cuando apostaron todos los conectados, se habilita **▶ Largar**: cuenta 3, 2, 1 y largan.
+4. En los últimos 2 segundos la cámara se pone horizontal sobre la línea de llegada,
+   como una foto de llegada, para ver bien quién pasa primero.
+5. Al terminar aparece el orden de llegada y cuánto ganó o perdió cada apostador.
    **Otra carrera** vuelve a empezar.
+
+Hay gradas con público del lado de enfrente y música de fondo (botón **♪ Música**).
 
 ## Apuestas desde el navegador
 
@@ -46,5 +50,8 @@ Texto grande, en negrita, blanco sobre fondo negro. Los botones funcionan con Ta
 - `web/index.html`: la página de apuestas. La sirve la propia app con
   `ServidorHttp` en el puerto 8080; la API es `GET /api/estado?nombre=…` y
   `POST /api/apostar` con `{nombre, caballo, monto}`.
+- `musica/galope.ogg`: galope original (compuesto y sintetizado con
+  `herramientas/musica_galope.py`, sin derechos de terceros). Loop de 23 s, más
+  bajo con las apuestas abiertas y más fuerte en la carrera.
 - `herramientas/stl_a_mesh.py`: el script que convierte un STL en los `.mesh`
   (`python3 stl_a_mesh.py caballo.stl carpeta_salida 0.85`).

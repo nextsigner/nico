@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick3D
+import QtMultimedia
 
 // Carrera de 5 caballos. Pista recta con largada (z = 0) y llegada (z = largo).
 // Cada caballo cambia de velocidad al azar durante la carrera y tiene un remate final
@@ -20,7 +21,6 @@ Item {
     readonly property var colores: ["#c8662a", "#6a3a22", "#d8d8d8", "#30343c", "#e0b060"]
 
     property string estado: "eligiendo"         // eligiendo, cuenta, carrera, fin
-    property int elegido: 0                     // 0 = ninguno, 1..5
     property int cuenta: 3
     property var zs: [-50, -50, -50, -50, -50]  // posición del centro de cada caballo (la nariz está en z + 50)
     property var vs: [0, 0, 0, 0, 0]
@@ -53,8 +53,22 @@ Item {
     property real camZ: 0
     readonly property real camMin: width < height ? 340 : 440
     property real camDist: camMin
+    property bool camaraMeta: false              // últimos 2 s: cámara horizontal en la meta
+    property real camK: 0                        // 0 = sigue al grupo, 1 = en la meta
+    property bool musicaOn: true
 
     function carril(i) { return -105 + 52.5 * i }   // el 1 es el más cercano a la cámara
+
+    // ---------- Música de fondo (galope original, ver herramientas/musica_galope.py) ----------
+    MediaPlayer {
+        id: musica
+        source: Qt.resolvedUrl("musica/galope.ogg")
+        loops: MediaPlayer.Infinite
+        audioOutput: AudioOutput {
+            volume: !r.musicaOn ? 0 : ((r.estado === "carrera" || r.estado === "cuenta") ? 0.8 : 0.3)
+        }
+        Component.onCompleted: play()
+    }
 
     // ---------- Voz (si Runik tiene Qt Text to Speech) ----------
     property var voz: null
@@ -183,6 +197,7 @@ Item {
         ranking = ""
         metrosFaltan = largo * metrosPorUnidad
         camZ = 0; camDist = camMin
+        camaraMeta = false; camK = 0
         estado = "eligiendo"
     }
     function largar() {
@@ -262,6 +277,14 @@ Item {
         camZ += (centro - camZ) * Math.min(1, dt * 2)
         camDist += (Math.max(camMin, separacion * 1.0 + 300) - camDist) * Math.min(1, dt * 1.5)
 
+        // últimos 2 segundos: la cámara se va a la línea de llegada, horizontal
+        if (!camaraMeta && orden.length === 0) {
+            let li = 0
+            for (let i = 1; i < 5; i++) if (z[i] > z[li]) li = i
+            if ((largo - (z[li] + 50)) / Math.max(v[li], 1) < 2) camaraMeta = true
+        }
+        camK += ((camaraMeta ? 1 : 0) - camK) * Math.min(1, dt * 5)
+
         // fin: todos llegaron y frenaron bastante
         if (orden.length === 5 && Math.max.apply(null, v) < 25) estado = "fin"
     }
@@ -284,19 +307,20 @@ Item {
         }
 
         // Cámara única en perspectiva: de costado, alta y un poco adelante del grupo.
-        Node {
-            position: Qt.vector3d(0, 25, r.camZ)
-            PerspectiveCamera {
-                id: camara
-                // dirección desde el grupo hacia la cámara: (-260, 200, 80) normalizada = (-0.7701, 0.5924, 0.2369)
-                position: Qt.vector3d(-0.7701 * r.camDist, 0.5924 * r.camDist, 0.2369 * r.camDist)
-                eulerRotation.y: -72.9
-                eulerRotation.x: -36.3
-                fieldOfViewOrientation: r.width < r.height ? PerspectiveCamera.Horizontal : PerspectiveCamera.Vertical
-                fieldOfView: r.width < r.height ? 62 : 45
-                clipNear: 5
-                clipFar: 6000
-            }
+        // En los últimos 2 segundos pasa (en medio segundo) a una toma horizontal
+        // desde afuera de la pista, justo sobre la línea de llegada (camK de 0 a 1).
+        PerspectiveCamera {
+            id: camara
+            // seguir: dirección desde el grupo hacia la cámara (-260, 200, 80) normalizada = (-0.7701, 0.5924, 0.2369)
+            readonly property vector3d seguir: Qt.vector3d(-0.7701 * r.camDist, 25 + 0.5924 * r.camDist, r.camZ + 0.2369 * r.camDist)
+            readonly property vector3d meta: Qt.vector3d(-330, 40, r.largo)
+            position: seguir.times(1 - r.camK).plus(meta.times(r.camK))
+            eulerRotation.y: -72.9 - 17.1 * r.camK
+            eulerRotation.x: -36.3 * (1 - r.camK)
+            fieldOfViewOrientation: r.width < r.height ? PerspectiveCamera.Horizontal : PerspectiveCamera.Vertical
+            fieldOfView: r.width < r.height ? 62 : 45
+            clipNear: 5
+            clipFar: 6000
         }
 
         DirectionalLight { eulerRotation.x: -45; eulerRotation.y: -60; brightness: 1.1 }
@@ -385,6 +409,60 @@ Item {
         Model { source: "#Cube"; x: 168; y: 70; z: r.largo; scale: Qt.vector3d(0.06, 1.4, 0.06); materials: PrincipledMaterial { baseColor: "white" } }
         Model { source: "#Cube"; x: 0; y: 140; z: r.largo; scale: Qt.vector3d(3.45, 0.18, 0.06); materials: PrincipledMaterial { baseColor: "#d03030" } }
 
+        // ---------- Gradas con público (del lado de enfrente) ----------
+        Repeater3D {
+            model: 6
+            delegate: Node {
+                id: grada
+                required property int index
+                readonly property real x0: 200 + 24 * index
+                readonly property real alto: 12 + 16 * index
+                readonly property real largoG: r.largo + 700
+                // escalón de cemento
+                Model {
+                    source: "#Cube"
+                    x: grada.x0 + 12; y: grada.alto / 2; z: (r.largo + 100) / 2
+                    scale: Qt.vector3d(0.24, grada.alto / 100, grada.largoG / 100)
+                    materials: PrincipledMaterial { baseColor: grada.index % 2 === 0 ? "#8a8f98" : "#7a7f88"; roughness: 0.9 }
+                }
+                // público: cubitos de colores al azar (instancias: se dibujan de una sola vez)
+                Model {
+                    source: "#Cube"
+                    instancing: RandomInstancing {
+                        instanceCount: 1100
+                        randomSeed: 11 + grada.index
+                        position: InstanceRange {
+                            from: Qt.vector3d(grada.x0 + 5, grada.alto + 5, -300)
+                            to: Qt.vector3d(grada.x0 + 19, grada.alto + 6.5, r.largo + 400)
+                        }
+                        scale: InstanceRange { from: Qt.vector3d(0.05, 0.09, 0.05); to: Qt.vector3d(0.07, 0.13, 0.06) }
+                        color: InstanceRange { from: "#202020"; to: "#ffffff"; proportional: false }
+                    }
+                    materials: PrincipledMaterial { baseColor: "white"; roughness: 0.8 }
+                }
+            }
+        }
+        // pared de atrás y techo
+        Model {
+            source: "#Cube"; x: 350; y: 80; z: (r.largo + 100) / 2
+            scale: Qt.vector3d(0.06, 1.6, (r.largo + 700) / 100)
+            materials: PrincipledMaterial { baseColor: "#5a5f68"; roughness: 0.9 }
+        }
+        Model {
+            source: "#Cube"; x: 272; y: 165; z: (r.largo + 100) / 2; eulerRotation.z: 8
+            scale: Qt.vector3d(1.7, 0.04, (r.largo + 700) / 100)
+            materials: PrincipledMaterial { baseColor: "#b03030"; roughness: 0.7 }
+        }
+        Repeater3D {
+            model: Math.floor((r.largo + 700) / 400) + 1
+            delegate: Model {
+                required property int index
+                source: "#Cube"; x: 198; y: 75; z: -300 + index * 400
+                scale: Qt.vector3d(0.04, 1.5, 0.04)
+                materials: PrincipledMaterial { baseColor: "white"; roughness: 0.6 }
+            }
+        }
+
         // los 5 caballos
         Repeater3D {
             model: 5
@@ -418,7 +496,7 @@ Item {
                 color: "white"; font.bold: true
                 font.pixelSize: r.estado === "cuenta" ? r.fs * 2.2 : r.fs * 1.2
                 text: {
-                    if (r.estado === "eligiendo") return "Elegí tu caballo y tocá Largar"
+                    if (r.estado === "eligiendo") return "Apuestas abiertas"
                     if (r.estado === "cuenta") return String(r.cuenta)
                     if (r.orden.length > 0) return "¡Ganó el " + (r.orden[0] + 1) + "!"
                     return "¡Largaron!  Faltan " + Math.round(r.metrosFaltan) + " m"
@@ -485,26 +563,17 @@ Item {
             spacing: r.fs * 0.5
             Flow {
                 width: parent.width
-                spacing: r.fs * 0.4
-                Repeater {
-                    model: 5
-                    delegate: BotonG {
-                        required property int index
-                        texto: (index + 1) + " " + r.nombres[index]
-                        nombre: "Caballo " + (index + 1) + ", " + r.nombres[index] + (r.elegido === index + 1 ? ", elegido" : "")
-                        muestra: r.colores[index]
-                        marcado: r.elegido === index + 1
-                        onClick: r.elegido = (r.elegido === index + 1 ? 0 : index + 1)
-                    }
-                }
-            }
-            Row {
                 spacing: r.fs * 0.5
                 BotonG {
                     texto: "▶ Largar"
                     activo: r.puedeLargar
                     nombre: r.puedeLargar ? "Largar la carrera" : "Largar, no disponible: falta que apueste " + r.faltanApostar.join(", ")
                     onClick: r.largar()
+                }
+                BotonG {
+                    texto: r.musicaOn ? "♪ Música: sí" : "♪ Música: no"
+                    nombre: r.musicaOn ? "Música encendida. Tocar para apagar" : "Música apagada. Tocar para encender"
+                    onClick: r.musicaOn = !r.musicaOn
                 }
                 BotonG { texto: "Salir"; onClick: Qt.quit() }
             }
@@ -530,18 +599,6 @@ Item {
                 width: parent.width; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter
                 color: "white"; font.bold: true; font.pixelSize: r.fs * 1.5
                 text: r.orden.length > 0 ? "Ganó el " + (r.orden[0] + 1) + ", " + r.nombres[r.orden[0]] : ""
-                Accessible.role: Accessible.StaticText; Accessible.name: text
-            }
-            Text {
-                visible: r.elegido > 0
-                width: parent.width; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter
-                color: r.orden[0] === r.elegido - 1 ? "#80ff80" : "#ffb080"
-                font.bold: true; font.pixelSize: r.fs * 1.3
-                text: {
-                    if (r.elegido === 0 || r.orden.length === 0) return ""
-                    if (r.orden[0] === r.elegido - 1) return "¡Ganaste!"
-                    return "Perdiste. Tu caballo llegó " + (r.orden.indexOf(r.elegido - 1) + 1) + "º"
-                }
                 Accessible.role: Accessible.StaticText; Accessible.name: text
             }
             Repeater {
@@ -577,8 +634,10 @@ Item {
 
     onEstadoChanged: {
         if (estado === "fin") liquidar()
-        if (estado === "fin" && orden.length > 0 && elegido > 0)
-            decir(orden[0] === elegido - 1 ? "¡Ganaste!" : "Perdiste. Tu caballo llegó " + (orden.indexOf(elegido - 1) + 1) + "º")
+        if (estado === "fin" && orden.length > 0 && apuestas.length > 0) {
+            let g = apuestas.filter(a => a.caballo - 1 === orden[0]).map(a => a.nombre)
+            decir(g.length > 0 ? "Ganaron: " + g.join(", ") : "Nadie le acertó al ganador")
+        }
     }
 
     component BotonG: Rectangle {
