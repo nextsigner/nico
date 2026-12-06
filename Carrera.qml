@@ -425,22 +425,14 @@ Item {
                     scale: Qt.vector3d(0.24, grada.alto / 100, grada.largoG / 100)
                     materials: PrincipledMaterial { baseColor: grada.index % 2 === 0 ? "#8a8f98" : "#7a7f88"; roughness: 0.9 }
                 }
-                // público: cubitos de colores al azar (instancias: se dibujan de una sola vez)
-                Model {
-                    source: "#Cube"
-                    instancing: RandomInstancing {
-                        instanceCount: 1100
-                        randomSeed: 11 + grada.index
-                        position: InstanceRange {
-                            from: Qt.vector3d(grada.x0 + 5, grada.alto + 5, -300)
-                            to: Qt.vector3d(grada.x0 + 19, grada.alto + 6.5, r.largo + 400)
-                        }
-                        scale: InstanceRange { from: Qt.vector3d(0.05, 0.09, 0.05); to: Qt.vector3d(0.07, 0.13, 0.06) }
-                        color: InstanceRange { from: "#202020"; to: "#ffffff"; proportional: false }
-                    }
-                    materials: PrincipledMaterial { baseColor: "white"; roughness: 0.8 }
-                }
             }
+        }
+        // público: 6600 cubitos de colores en los escalones (gradas/publico.xml, generado con
+        // herramientas/publico.py). FileInstancing los dibuja todos de una sola vez.
+        Model {
+            source: "#Cube"
+            instancing: FileInstancing { source: Qt.resolvedUrl("gradas/publico.xml") }
+            materials: PrincipledMaterial { baseColor: "white"; roughness: 0.8 }
         }
         // pared de atrás y techo
         Model {
