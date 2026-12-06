@@ -32,10 +32,16 @@
 
   <div id="resultado" class="estado" style="display:none" aria-live="polite"></div>
 
-  <label for="nombre">Tu nombre</label>
-  <div class="fila" style="flex-wrap:nowrap">
-    <input id="nombre" maxlength="20" autocomplete="nickname" placeholder="Ej: Nico" enterkeyhint="done">
-    <button id="entrar">Entrar</button>
+  <div id="login">
+    <label for="nombre">Tu nombre</label>
+    <div class="fila" style="flex-wrap:nowrap">
+      <input id="nombre" maxlength="20" autocomplete="nickname" placeholder="Ej: Nico" enterkeyhint="done">
+      <button id="entrar">Entrar</button>
+    </div>
+  </div>
+  <div id="logueado" class="estado bien" style="display:none; text-align:left" role="status">
+    ✓ Entraste como <span id="quien"></span>
+    <div style="margin-top:10px"><button id="cambiar">Cambiar nombre</button></div>
   </div>
   <div id="fichas" style="margin-top:8px"></div>
 
@@ -62,13 +68,29 @@ let nombreOk = localStorage.getItem("nombre") || "";
 const MONTOS = [10, 20, 50, 100];
 
 $("nombre").value = nombreOk;
+function mostrarLogin() {
+  const ok = nombreOk !== "";
+  $("login").style.display = ok ? "none" : "block";
+  $("logueado").style.display = ok ? "block" : "none";
+  $("quien").textContent = nombreOk;
+}
 function confirmarNombre() {
   nombreOk = $("nombre").value.trim().substring(0, 20);
   localStorage.setItem("nombre", nombreOk);
-  $("msg").textContent = nombreOk ? "Hola " + nombreOk + ", elegí caballo y fichas." : "";
+  $("msg").textContent = nombreOk ? "Hola " + nombreOk + ", elegí caballo y fichas." : "Escribí tu nombre.";
+  mostrarLogin();
   actualizar();
 }
-$("nombre").addEventListener("change", confirmarNombre);
+$("nombre").addEventListener("keydown", (e) => { if (e.key === "Enter") confirmarNombre(); });
+$("cambiar").onclick = () => {
+  nombreOk = "";
+  localStorage.setItem("nombre", "");
+  mostrarLogin();
+  $("msg").textContent = "";
+  $("nombre").focus();
+  actualizar();
+};
+mostrarLogin();
 $("entrar").onclick = confirmarNombre;
 
 function botonesMontos() {
@@ -98,7 +120,7 @@ function botonesCaballos(lista, abiertas) {
 }
 
 async function apostar() {
-  if ($("nombre").value.trim() !== nombreOk) confirmarNombre();
+  if (!nombreOk && $("nombre").value.trim()) confirmarNombre();
   const nombre = nombreOk;
   if (!nombre) { $("msg").textContent = "Escribí tu nombre."; return; }
   if (!caballo) { $("msg").textContent = "Elegí un caballo."; return; }
