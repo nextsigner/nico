@@ -15,7 +15,7 @@ Item {
     // ---------- Datos de la carrera ----------
     readonly property real largo: 3000          // unidades de pista (1000 m)
     readonly property real metrosPorUnidad: 1 / 3
-    readonly property real velBase: 150         // unidades por segundo
+    readonly property real velBase: 195         // unidades por segundo (150 * 1.3)
     readonly property var nombres: ["Alazán", "Zaino", "Tordillo", "Moro", "Bayo"]
     readonly property var colores: ["#c8662a", "#6a3a22", "#d8d8d8", "#30343c", "#e0b060"]
 
@@ -34,6 +34,10 @@ Item {
     property var apuestas: []                   // {nombre, caballo, monto}
     property var resultados: ({})               // nombre -> {gano, cambio}
     readonly property var montosValidos: [10, 20, 50, 100]
+    property var vistos: ({})                   // nombre -> última consulta (ms), sin avisar cambios
+    property var enLinea: []                    // nombres con la página abierta (consultaron hace < 4 s)
+    readonly property var faltanApostar: enLinea.filter(n => !apuestas.some(a => a.nombre === n))
+    readonly property bool puedeLargar: faltanApostar.length === 0
     property var http: null
     property string urlApuestas: ""
     property string errorHttp: ""
@@ -47,9 +51,10 @@ Item {
 
     // cámara
     property real camZ: 0
-    property real camDist: 340
+    readonly property real camMin: width < height ? 340 : 440
+    property real camDist: camMin
 
-    function carril(i) { return -70 + 35 * i }   // el 1 es el más cercano a la cámara
+    function carril(i) { return -105 + 52.5 * i }   // el 1 es el más cercano a la cámara
 
     // ---------- Voz (si Runik tiene Qt Text to Speech) ----------
     property var voz: null
@@ -93,9 +98,26 @@ Item {
         return jugadores[nombre]
     }
 
+    Timer {
+        // cada segundo: quién sigue con la página abierta
+        interval: 1000; repeat: true; running: true
+        onTriggered: r.revisarEnLinea()
+    }
+    function revisarEnLinea() {
+        let ahora = Date.now(), l = []
+        for (const n in vistos) { if (ahora - vistos[n] < 4000) l.push(n); else delete vistos[n] }
+        l.sort()
+        if (JSON.stringify(l) !== JSON.stringify(enLinea)) enLinea = l
+    }
+
     function api(p) {
         if (p.ruta === "/api/estado") {
-            let n = (p.consulta.nombre || "").trim()
+            let n = (p.consulta.nombre || "").trim().substring(0, 20)
+            if (n !== "") {
+                let nuevo = vistos[n] === undefined
+                vistos[n] = Date.now()
+                if (nuevo) revisarEnLinea()
+            }
             let yo = {}
             if (n !== "") {
                 yo.fichas = fichasDe(n)
@@ -108,7 +130,8 @@ Item {
                 estado: estado, cuenta: cuenta, faltan: Math.round(metrosFaltan),
                 posiciones: posiciones, orden: orden.map(i => i + 1),
                 ganador: orden.length > 0 ? orden[0] + 1 : 0,
-                caballos: cab, apuestas: apuestas, yo: yo
+                caballos: cab, apuestas: apuestas, yo: yo,
+                enLinea: enLinea, faltanApostar: faltanApostar
             } }
         }
         if (p.ruta === "/api/apostar" && p.metodo === "POST") {
@@ -123,6 +146,7 @@ Item {
             if (j[n] === undefined || j[n] < 10) j[n] = 100          // empieza (o vuelve a empezar) con 100
             if (m > j[n]) return { cuerpo: { ok: false, mensaje: "No te alcanzan las fichas (tenés " + j[n] + ")." } }
             jugadores = j
+            vistos[n] = Date.now()
             let nueva = apuestas.filter(a => a.nombre !== n)
             nueva.push({ nombre: n, caballo: c, monto: m })
             apuestas = nueva
@@ -158,10 +182,14 @@ Item {
         llego = [false, false, false, false, false]
         ranking = ""
         metrosFaltan = largo * metrosPorUnidad
-        camZ = 0; camDist = 340
+        camZ = 0; camDist = camMin
         estado = "eligiendo"
     }
     function largar() {
+        if (!puedeLargar) {
+            decir("Falta que apueste " + faltanApostar.join(", "))
+            return
+        }
         for (let i = 0; i < 5; i++) {
             objetivo[i] = velBase * (0.85 + 0.3 * Math.random())
             cambio[i] = 0.3 + Math.random()
@@ -200,7 +228,7 @@ Item {
             }
             v[i] += (meta - v[i]) * Math.min(1, dt * (llego[i] ? 0.8 : 1.2))
             z[i] += v[i] * dt
-            f[i] += dt * (v[i] / velBase) * 2 * Math.PI * 1.6
+            f[i] += dt * (v[i] / velBase) * 2 * Math.PI * 2.08   // 1.6 trancos/s * 1.3
             if (!llego[i] && z[i] + 50 >= largo) {
                 llego[i] = true
                 o = o.concat([i])
@@ -232,7 +260,7 @@ Item {
         let centro = Math.min(largo, (mx + mn) / 2)
         let separacion = mx - mn
         camZ += (centro - camZ) * Math.min(1, dt * 2)
-        camDist += (Math.max(340, separacion * 1.0 + 300) - camDist) * Math.min(1, dt * 1.5)
+        camDist += (Math.max(camMin, separacion * 1.0 + 300) - camDist) * Math.min(1, dt * 1.5)
 
         // fin: todos llegaron y frenaron bastante
         if (orden.length === 5 && Math.max.apply(null, v) < 25) estado = "fin"
@@ -278,13 +306,13 @@ Item {
         // pasto
         Model {
             source: "#Rectangle"; eulerRotation.x: -90; y: -0.5; z: r.largo / 2
-            scale: Qt.vector3d(20, (r.largo + 3000) / 100, 1)
+            scale: Qt.vector3d(30, (r.largo + 3000) / 100, 1)
             materials: PrincipledMaterial { baseColor: "#2f6a2a"; roughness: 1 }
         }
         // pista de tierra
         Model {
             source: "#Rectangle"; eulerRotation.x: -90; y: 0; z: r.largo / 2
-            scale: Qt.vector3d(2.2, (r.largo + 800) / 100, 1)
+            scale: Qt.vector3d(3.3, (r.largo + 800) / 100, 1)
             materials: PrincipledMaterial { baseColor: "#6b4a2c"; roughness: 1 }
         }
         // líneas de los carriles
@@ -293,7 +321,7 @@ Item {
             delegate: Model {
                 required property int index
                 source: "#Rectangle"; eulerRotation.x: -90; y: 0.3; z: r.largo / 2
-                x: -87.5 + 35 * index
+                x: -131.25 + 52.5 * index
                 scale: Qt.vector3d(0.012, r.largo / 100, 1)
                 materials: PrincipledMaterial { baseColor: "#c8b89a"; roughness: 1 }
             }
@@ -304,7 +332,7 @@ Item {
             delegate: Model {
                 required property int index
                 source: "#Cube"
-                x: index === 0 ? -112 : 112; y: 22; z: r.largo / 2
+                x: index === 0 ? -168 : 168; y: 22; z: r.largo / 2
                 scale: Qt.vector3d(0.02, 0.025, (r.largo + 800) / 100)
                 materials: PrincipledMaterial { baseColor: "white"; roughness: 0.5 }
             }
@@ -315,7 +343,7 @@ Item {
             delegate: Model {
                 required property int index
                 source: "#Cube"
-                x: index % 2 === 0 ? -112 : 112; y: 11
+                x: index % 2 === 0 ? -168 : 168; y: 11
                 z: -400 + Math.floor(index / 2) * 150
                 scale: Qt.vector3d(0.025, 0.22, 0.025)
                 materials: PrincipledMaterial { baseColor: "white"; roughness: 0.5 }
@@ -327,7 +355,7 @@ Item {
             delegate: Model {
                 required property int index
                 source: "#Cube"
-                x: -125; y: 30; z: (index + 1) * 300
+                x: -182; y: 30; z: (index + 1) * 300
                 scale: Qt.vector3d(0.06, 0.6, 0.06)
                 materials: PrincipledMaterial { baseColor: "#d03030"; roughness: 0.6 }
             }
@@ -335,27 +363,27 @@ Item {
         // línea de largada
         Model {
             source: "#Rectangle"; eulerRotation.x: -90; y: 0.4; z: 0
-            scale: Qt.vector3d(1.75, 0.06, 1)
+            scale: Qt.vector3d(2.625, 0.06, 1)
             materials: PrincipledMaterial { baseColor: "white"; roughness: 1 }
         }
         // línea de llegada a cuadros
         Repeater3D {
-            model: 28
+            model: 42
             delegate: Model {
                 required property int index
-                readonly property int col: index % 14
-                readonly property int fila: Math.floor(index / 14)
+                readonly property int col: index % 21
+                readonly property int fila: Math.floor(index / 21)
                 source: "#Rectangle"; eulerRotation.x: -90; y: 0.5
-                x: -87.5 + 12.5 * col + 6.25
+                x: -131.25 + 12.5 * col + 6.25
                 z: r.largo - 3 + fila * 6
                 scale: Qt.vector3d(0.125, 0.06, 1)
                 materials: PrincipledMaterial { baseColor: (col + fila) % 2 === 0 ? "white" : "black"; roughness: 1 }
             }
         }
         // arco de llegada
-        Model { source: "#Cube"; x: -112; y: 70; z: r.largo; scale: Qt.vector3d(0.06, 1.4, 0.06); materials: PrincipledMaterial { baseColor: "white" } }
-        Model { source: "#Cube"; x: 112; y: 70; z: r.largo; scale: Qt.vector3d(0.06, 1.4, 0.06); materials: PrincipledMaterial { baseColor: "white" } }
-        Model { source: "#Cube"; x: 0; y: 140; z: r.largo; scale: Qt.vector3d(2.3, 0.18, 0.06); materials: PrincipledMaterial { baseColor: "#d03030" } }
+        Model { source: "#Cube"; x: -168; y: 70; z: r.largo; scale: Qt.vector3d(0.06, 1.4, 0.06); materials: PrincipledMaterial { baseColor: "white" } }
+        Model { source: "#Cube"; x: 168; y: 70; z: r.largo; scale: Qt.vector3d(0.06, 1.4, 0.06); materials: PrincipledMaterial { baseColor: "white" } }
+        Model { source: "#Cube"; x: 0; y: 140; z: r.largo; scale: Qt.vector3d(3.45, 0.18, 0.06); materials: PrincipledMaterial { baseColor: "#d03030" } }
 
         // los 5 caballos
         Repeater3D {
@@ -366,7 +394,7 @@ Item {
                 x: r.carril(index)
                 z: r.zs[index]
                 fase: r.fases[index]
-                intensidad: Math.min(1, r.vs[index] / 110)
+                intensidad: Math.min(1, r.vs[index] / 143)
             }
         }
     }
@@ -420,6 +448,16 @@ Item {
                 Accessible.name: "Apuestas: " + text
             }
             Text {
+                visible: r.estado === "eligiendo" && r.faltanApostar.length > 0
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                color: "#ffb080"; font.bold: true; font.pixelSize: r.fs
+                text: "Falta que apueste: " + r.faltanApostar.join(", ")
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+            Text {
                 visible: r.estado === "carrera"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
@@ -462,7 +500,12 @@ Item {
             }
             Row {
                 spacing: r.fs * 0.5
-                BotonG { texto: "▶ Largar"; nombre: "Largar la carrera"; onClick: r.largar() }
+                BotonG {
+                    texto: "▶ Largar"
+                    activo: r.puedeLargar
+                    nombre: r.puedeLargar ? "Largar la carrera" : "Largar, no disponible: falta que apueste " + r.faltanApostar.join(", ")
+                    onClick: r.largar()
+                }
                 BotonG { texto: "Salir"; onClick: Qt.quit() }
             }
         }
@@ -544,7 +587,9 @@ Item {
         property string nombre: texto
         property string muestra: ""
         property bool marcado: false
+        property bool activo: true
         signal click()
+        opacity: activo ? 1 : 0.35
         width: Math.max(fila.implicitWidth + r.fs * 1.2, height)
         height: r.fs * 2.4
         radius: r.fs * 0.4
@@ -564,9 +609,9 @@ Item {
             }
             Text { text: b.texto; color: "white"; font.pixelSize: r.fs; font.bold: true; Accessible.ignored: true }
         }
-        MouseArea { id: ma; anchors.fill: parent; onClicked: b.click() }
+        MouseArea { id: ma; anchors.fill: parent; enabled: b.activo; onClicked: b.click() }
         Accessible.role: Accessible.Button
         Accessible.name: b.nombre
-        Accessible.onPressAction: b.click()
+        Accessible.onPressAction: if (b.activo) b.click()
     }
 }

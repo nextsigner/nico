@@ -1,7 +1,7 @@
 # Nico · Carrera de caballos
 
 Juego QML (Qt 6) para [Runik](https://github.com/nextsigner/runik):
-5 caballos corren en una pista recta de 1000 m, con largada y llegada.
+5 caballos corren en una pista recta de 1000 m (carriles anchos), con largada y llegada.
 Gana uno al azar.
 
 En Runik abrí `https://github.com/nextsigner/Nico`.
@@ -21,6 +21,10 @@ Mientras están abiertas las apuestas, arriba aparece la dirección, por ejemplo
 pone su nombre, elige caballo y fichas (10, 20, 50 o 100) y apuesta.
 Cada uno empieza con 100 fichas; si su caballo gana cobra 5 veces lo apostado.
 La página se actualiza sola: cuenta regresiva, posiciones y resultado.
+
+**Largar** queda deshabilitado hasta que apuesten todos los que tienen la página
+abierta con su nombre confirmado (botón Entrar). Si alguien cierra la página,
+a los 4 segundos deja de contar. Si no hay nadie conectado, se puede largar igual.
 
 Necesita Runik con servidor HTTP (`import runik.ServidorHttp`, ver HTTP.md en el repo de Runik).
 Si el APK es anterior, la carrera funciona igual y avisa que falta actualizarlo.

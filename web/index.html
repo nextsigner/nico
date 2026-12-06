@@ -33,7 +33,10 @@
   <div id="resultado" class="estado" style="display:none" aria-live="polite"></div>
 
   <label for="nombre">Tu nombre</label>
-  <input id="nombre" maxlength="20" autocomplete="nickname" placeholder="Ej: Nico">
+  <div class="fila" style="flex-wrap:nowrap">
+    <input id="nombre" maxlength="20" autocomplete="nickname" placeholder="Ej: Nico" enterkeyhint="done">
+    <button id="entrar">Entrar</button>
+  </div>
   <div id="fichas" style="margin-top:8px"></div>
 
   <label>Elegí un caballo</label>
@@ -45,6 +48,7 @@
   <button id="apostar">Apostar</button>
   <div class="msg" id="msg" role="alert"></div>
 
+  <div id="faltan" class="msg"></div>
   <label>Apuestas de esta carrera</label>
   <ul id="apuestas"></ul>
   <p style="font-size:18px;color:#bbb">Si tu caballo gana, cobrás 5 veces lo que apostaste.</p>
@@ -52,10 +56,20 @@
 <script>
 const $ = (id) => document.getElementById(id);
 let caballo = 0, monto = 10, ultimo = null, enviando = false;
+// El nombre solo se manda cuando está confirmado (Entrar, Enter o salir del campo),
+// así la carrera no cuenta como "en línea" nombres a medio escribir.
+let nombreOk = localStorage.getItem("nombre") || "";
 const MONTOS = [10, 20, 50, 100];
 
-$("nombre").value = localStorage.getItem("nombre") || "";
-$("nombre").addEventListener("input", () => { localStorage.setItem("nombre", $("nombre").value.trim()); actualizar(); });
+$("nombre").value = nombreOk;
+function confirmarNombre() {
+  nombreOk = $("nombre").value.trim().substring(0, 20);
+  localStorage.setItem("nombre", nombreOk);
+  $("msg").textContent = nombreOk ? "Hola " + nombreOk + ", elegí caballo y fichas." : "";
+  actualizar();
+}
+$("nombre").addEventListener("change", confirmarNombre);
+$("entrar").onclick = confirmarNombre;
 
 function botonesMontos() {
   $("montos").innerHTML = "";
@@ -84,7 +98,8 @@ function botonesCaballos(lista, abiertas) {
 }
 
 async function apostar() {
-  const nombre = $("nombre").value.trim();
+  if ($("nombre").value.trim() !== nombreOk) confirmarNombre();
+  const nombre = nombreOk;
   if (!nombre) { $("msg").textContent = "Escribí tu nombre."; return; }
   if (!caballo) { $("msg").textContent = "Elegí un caballo."; return; }
   enviando = true;
@@ -101,7 +116,7 @@ $("apostar").onclick = apostar;
 
 async function actualizar() {
   try {
-    const nombre = encodeURIComponent($("nombre").value.trim());
+    const nombre = encodeURIComponent(nombreOk);
     const r = await fetch("/api/estado?nombre=" + nombre, { cache: "no-store" });
     const d = await r.json();
     pintar(d);
@@ -132,6 +147,9 @@ function pintar(d) {
     res.textContent = yo.resultado.gano ? `¡Ganaste ${yo.resultado.cambio} fichas!` : `Perdiste ${-yo.resultado.cambio} fichas`;
   } else res.style.display = "none";
 
+  const f = d.faltanApostar || [];
+  $("faltan").textContent = abiertas && f.length ? "Para largar falta que apueste: " + f.join(", ")
+                          : (abiertas && (d.enLinea || []).length ? "Ya apostaron todos. ¡Puede largar!" : "");
   $("apuestas").innerHTML = d.apuestas.length ? d.apuestas.map(a =>
     `<li>${esc(a.nombre)} → ${a.caballo} ${d.caballos[a.caballo - 1].nombre} (${a.monto})</li>`).join("") : "<li>Todavía nadie apostó</li>";
 }
