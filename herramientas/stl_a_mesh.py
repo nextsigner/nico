@@ -10,7 +10,7 @@ Q=np.empty_like(V); Q[...,0]=V[...,0]-XC; Q[...,1]=V[...,2]; Q[...,2]=-V[...,1]
 ZMIN,ZMAX=Q[...,2].min(),Q[...,2].max(); YMIN,YMAX=Q[...,1].min(),Q[...,1].max()
 def uv(PQ):
     u=(PQ[:,2]-ZMIN)/(ZMAX-ZMIN); t=1-(PQ[:,1]-YMIN)/(YMAX-YMIN)
-    # lado izquierdo: espejar la zona del numero para que se lea derecho
+    # lado derecho (x>0, visto desde +X la foto queda espejada): espejar la zona del numero para que se lea derecho
     return np.stack([u,1-t],1)   # v=0 abajo (convencion OpenGL)
 c=V.mean(1); x,y,z=c[:,0]-XC,c[:,1],c[:,2]
 part=np.full(n,'cuerpo',dtype=object)
@@ -39,9 +39,9 @@ for p in piv:
     nor/=np.maximum(np.linalg.norm(nor,axis=1,keepdims=True),1e-12)
     assert len(pos)<65535, (p,len(pos))
     UV=uv(pos+np.array(piv[p]))
-    # lado izquierdo: espejar la zona del numero (por triangulo, copiando sus vertices)
+    # lado derecho (x>0, visto desde +X la foto queda espejada): espejar la zona del numero (por triangulo, copiando sus vertices)
     cu=UV[F].mean(1); cx=(pos[F][:,:,0]+piv[p][0]).mean(1)
-    sel=(cx<0)&(cu[:,0]>0.36)&(cu[:,0]<0.46)&(1-cu[:,1]>0.31)&(1-cu[:,1]<0.51)
+    sel=(cx>0)&(cu[:,0]>0.36)&(cu[:,0]<0.46)&(1-cu[:,1]>0.31)&(1-cu[:,1]<0.51)
     if sel.any():
         vs=np.unique(F[sel]); nuevo=np.full(len(pos),-1); nuevo[vs]=len(pos)+np.arange(len(vs))
         uvm=UV[vs].copy(); uvm[:,0]=0.82-uvm[:,0]

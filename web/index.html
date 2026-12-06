@@ -57,7 +57,7 @@
   <div id="faltan" class="msg"></div>
   <label>Apuestas de esta carrera</label>
   <ul id="apuestas"></ul>
-  <p style="font-size:18px;color:#bbb">Si tu caballo gana, cobrás 5 veces lo que apostaste.</p>
+  <p style="font-size:20px">Si tu caballo gana, cobrás 5 veces lo que apostaste. Con 0 fichas quedás afuera; el primero que llega a 1000 gana el torneo.</p>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -65,7 +65,8 @@ let caballo = 0, monto = 10, ultimo = null, enviando = false;
 // El nombre solo se manda cuando está confirmado (Entrar, Enter o salir del campo),
 // así la carrera no cuenta como "en línea" nombres a medio escribir.
 let nombreOk = localStorage.getItem("nombre") || "";
-const MONTOS = [10, 20, 50, 100];
+const MONTOS = [10, 20, 50, 100, "todo"];
+let misFichas = 100;
 
 $("nombre").value = nombreOk;
 function mostrarLogin() {
@@ -97,7 +98,7 @@ function botonesMontos() {
   $("montos").innerHTML = "";
   for (const m of MONTOS) {
     const b = document.createElement("button");
-    b.textContent = m;
+    b.textContent = m === "todo" ? "Todo" : m;
     b.className = m === monto ? "marcado" : "";
     b.setAttribute("aria-pressed", m === monto);
     b.onclick = () => { monto = m; botonesMontos(); };
@@ -153,28 +154,42 @@ function pintar(d) {
   if (d.estado === "eligiendo") t = "Apuestas abiertas";
   else if (d.estado === "cuenta") t = `<span class="grande">${d.cuenta}</span>`;
   else if (d.estado === "carrera") t = d.ganador ? `¡Ganó el ${d.ganador}!` : `¡Largaron! Faltan ${d.faltan} m<br>` + d.posiciones.map((n, i) => `${i + 1}º ${n}`).join("&nbsp;&nbsp;");
-  else t = d.ganador ? `Ganó el ${d.ganador}, ${d.caballos[d.ganador - 1].nombre}` : "Terminó";
+  else t = d.ganador ? `Ganó el ${d.ganador}, ${nombreCab(d, d.ganador)}` + (d.segOtra > 0 ? `<br>Otra carrera en ${d.segOtra} s` : "") : "Terminó";
   $("estado").innerHTML = t;
 
-  if (JSON.stringify(d.caballos) + abiertas !== ultimo) { ultimo = JSON.stringify(d.caballos) + abiertas; botonesCaballos(d.caballos, abiertas); }
-  $("apostar").disabled = !abiertas || enviando;
-
+  if (JSON.stringify(d.caballos) + abiertas !== ultimo) {
+    ultimo = JSON.stringify(d.caballos) + abiertas;
+    if (!d.caballos.some(c => c.numero === caballo)) caballo = 0;   // cambiaron los caballos de la carrera
+    botonesCaballos(d.caballos, abiertas);
+  }
   const yo = d.yo || {};
-  $("fichas").textContent = yo.fichas !== undefined ? `Tenés ${yo.fichas} fichas` : "Empezás con 100 fichas";
+  if (yo.fichas !== undefined) misFichas = yo.fichas;
+  $("apostar").disabled = !abiertas || enviando || !!yo.eliminado;
+  $("fichas").textContent = yo.eliminado ? "Te quedaste sin fichas: quedaste afuera de este torneo."
+                         : (yo.fichas !== undefined ? `Tenés ${yo.fichas} fichas · gana el primero que llegue a ${d.meta}` : "Empezás con 100 fichas");
+  $("fichas").className = yo.eliminado ? "mal" : "";
 
   const res = $("resultado");
-  if (d.estado === "fin" && yo.resultado) {
-    res.style.display = "block";
-    res.className = "estado " + (yo.resultado.gano ? "bien" : "mal");
-    res.textContent = yo.resultado.gano ? `¡Ganaste ${yo.resultado.cambio} fichas!` : `Perdiste ${-yo.resultado.cambio} fichas`;
-  } else res.style.display = "none";
+  let html = "";
+  if (d.estado === "fin") {
+    if (yo.resultado) html += yo.resultado.gano ? `<div class="bien">¡Ganaste ${yo.resultado.cambio} fichas!</div>` : `<div class="mal">Perdiste ${-yo.resultado.cambio} fichas</div>`;
+    for (const n of d.perdieron || []) html += `<div class="mal" style="font-size:32px">"${esc(n.toUpperCase())}" PERDIÓ</div>`;
+    if (d.campeon) {
+      html += `<div class="bien" style="font-size:40px">"${esc(d.campeon.toUpperCase())}" GANÓ</div><div style="margin-top:8px">Tabla de posiciones</div><ul>`
+           + d.tabla.map((x, i) => `<li>${i + 1}º ${esc(x.nombre)} — ${x.fichas} fichas</li>`).join("") + "</ul>";
+    }
+  }
+  res.style.display = html ? "block" : "none";
+  res.className = "estado";
+  res.innerHTML = html;
 
   const f = d.faltanApostar || [];
   $("faltan").textContent = abiertas && f.length ? "Para largar falta que apueste: " + f.join(", ")
                           : (abiertas && (d.enLinea || []).length ? "Ya apostaron todos. ¡Puede largar!" : "");
   $("apuestas").innerHTML = d.apuestas.length ? d.apuestas.map(a =>
-    `<li>${esc(a.nombre)} → ${a.caballo} ${d.caballos[a.caballo - 1].nombre} (${a.monto})</li>`).join("") : "<li>Todavía nadie apostó</li>";
+    `<li>${esc(a.nombre)} → ${a.caballo} ${nombreCab(d, a.caballo)} (${a.monto})</li>`).join("") : "<li>Todavía nadie apostó</li>";
 }
+function nombreCab(d, n) { const c = d.caballos.find(x => x.numero === n); return c ? c.nombre : ""; }
 function esc(s) { return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
 actualizar();
