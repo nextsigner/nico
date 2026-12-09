@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Práctica IPQ</title>
-<meta name="claude:search" content="Examen de práctica de opción múltiple con 10 preguntas de Introducción a los Procedimientos de Quirófano, con corrección al instante, explicación de cada respuesta y puntaje final. Incluye consejos para rendir el final teórico y las estaciones de simulación. Texto grande y en negrita sobre fondo oscuro, verde quirófano.">
+<meta name="claude:search" content="Examen de práctica con 10 preguntas al azar de un banco de 40 (opción múltiple y verdadero o falso) de Introducción a los Procedimientos de Quirófano, con corrección al instante, explicación de cada respuesta y puntaje final. Incluye consejos para rendir el final teórico y las estaciones de simulación. Texto grande y en negrita sobre fondo oscuro, verde quirófano.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -34,7 +34,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 </style>
 <header class="top">
   <h1>Práctica para el final de IPQ</h1>
-  <p class="sub">10 preguntas de opción múltiple. Tocá una respuesta y vas a ver al instante si está bien y por qué.</p>
+  <p class="sub">10 preguntas al azar de un banco de 40, distintas en cada intento. Tocá una respuesta y vas a ver al instante si está bien y por qué.</p>
   <div class="meta"><span id="cnt">Pregunta 1 de 10</span><span id="pts">Aciertos: 0</span></div>
   <div class="bar"><i id="prog"></i></div>
 </header>
@@ -117,19 +117,59 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 
 <script>
 {
-const Q=[
+const VF=["Verdadero","Falso"];
+const BANK=[
 {t:"Emergencias",q:"¿Cuál es el fármaco específico para tratar la hipertermia maligna?",o:["Adrenalina","Dantroleno","Naloxona","Atropina"],a:1,e:"El dantroleno es el tratamiento específico. Además se suspenden los anestésicos halogenados y la succinilcolina, que son los desencadenantes."},
 {t:"Cálculo de goteo",q:"Indican 1000 ml de solución fisiológica a pasar en 8 horas con macrogotero. ¿Cuántas gotas por minuto?",o:["21 gotas/min","42 gotas/min","63 gotas/min","125 gotas/min"],a:1,e:"Macrogotas/min = ml ÷ (horas × 3). Entonces 1000 ÷ (8 × 3) = 41,6, que se redondea a 42 gotas por minuto."},
 {t:"Cálculo de dosis",q:"Una ampolla trae 500 mg en 10 ml. Indican 150 mg. ¿Cuántos ml cargás?",o:["1,5 ml","3 ml","5 ml","7,5 ml"],a:1,e:"Regla de tres: 500 mg son 10 ml, entonces 150 mg × 10 ml ÷ 500 mg = 3 ml."},
 {t:"Quirófano seguro",q:"En la lista de verificación de la OMS, ¿cuándo se hace la pausa quirúrgica?",o:["Antes de la inducción anestésica","Antes de la incisión de piel","Durante el cierre de la herida","Cuando el paciente sale del quirófano"],a:1,e:"La lista tiene tres momentos: entrada (antes de la inducción), pausa quirúrgica (antes de la incisión) y salida (antes de que el paciente deje el quirófano)."},
-{t:"Recepción del paciente",q:"¿Por qué se le pide a la paciente que se saque el esmalte de uñas y el maquillaje?",o:["Porque pueden incendiarse con el electrobisturí","Para poder observar el color de uñas y labios","Porque son una regla estética del quirófano","Porque manchan los campos quirúrgicos"],a:1,e:"Hay que poder ver el color del lecho ungueal y de los labios para detectar cianosis o mala perfusión. El esmalte también puede alterar la lectura del oxímetro."},
+{t:"Recepción del paciente",q:"¿Por qué se le pide a la paciente que se saque el esmalte de uñas y el maquillaje?",o:["Porque pueden incendiarse con el electrobisturí","Para poder observar el color de uñas y labios","Porque es una regla estética del quirófano","Porque manchan los campos quirúrgicos"],a:1,e:"Hay que poder ver el color del lecho ungueal y de los labios para detectar cianosis o mala perfusión. El esmalte también puede alterar la lectura del oxímetro."},
 {t:"Anestesia regional",q:"En la estación de bloqueo raquídeo para cesárea, ¿en qué posición ayudás a colocar a la paciente para la punción?",o:["Decúbito prono","Trendelenburg","Sentada","Decúbito dorsal"],a:2,e:"Según las pautas de la cátedra, la paciente se coloca y se mantiene sentada para la punción raquídea."},
 {t:"Esterilización",q:"¿Qué agente usa el autoclave para esterilizar?",o:["Óxido de etileno","Calor seco","Vapor de agua a presión","Plasma de peróxido de hidrógeno"],a:2,e:"El autoclave esteriliza con calor húmedo: vapor de agua saturado a presión. Los otros son métodos distintos."},
 {t:"Espécimen quirúrgico",q:"Para un estudio histológico diferido, ¿qué fijador se usa habitualmente?",o:["Alcohol al 70 %","Formol al 10 %","Solución fisiológica","Agua oxigenada"],a:1,e:"El formol al 10 % es el fijador de rutina. El recipiente tiene que permitir que el fijador cubra bien la pieza, en general unas 10 veces su volumen."},
 {t:"Curación de la herida",q:"Al curar una herida con drenaje, ¿qué se coloca alrededor de la salida del drenaje?",o:["Una compresa doblada","Una gasa en pantalón","Un apósito transparente solo","Nada, se deja al aire"],a:1,e:"La herida del drenaje lleva una gasa en pantalón, cortada para rodear el tubo. La cátedra remarca no olvidarla."},
-{t:"RCP",q:"En RCP de un adulto con dos rescatistas sin vía aérea avanzada, ¿cuál es la relación compresiones/ventilaciones?",o:["15:2","30:2","5:1","30:1"],a:1,e:"En adultos es 30 compresiones y 2 ventilaciones, con una frecuencia de 100 a 120 compresiones por minuto."}
+{t:"RCP",q:"En RCP de un adulto con dos rescatistas sin vía aérea avanzada, ¿cuál es la relación compresiones/ventilaciones?",o:["15:2","30:2","5:1","30:1"],a:1,e:"En adultos es 30 compresiones y 2 ventilaciones, con una frecuencia de 100 a 120 compresiones por minuto."},
+{t:"Cálculo de goteo",q:"Indican 500 ml en 24 horas con microgotero. ¿Cuántas microgotas por minuto?",o:["7 microgotas/min","21 microgotas/min","42 microgotas/min","63 microgotas/min"],a:1,e:"Con microgotero, microgotas/min = ml por hora. 500 ÷ 24 = 20,8, que se redondea a 21."},
+{t:"Cálculo de goteo",q:"Indican 500 ml en 2 horas con macrogotero. ¿Cuántas gotas por minuto?",o:["28 gotas/min","42 gotas/min","83 gotas/min","167 gotas/min"],a:2,e:"500 ÷ (2 × 3) = 83,3, que se redondea a 83 gotas por minuto."},
+{t:"Cálculo de goteo",q:"Con un macrogotero estándar, ¿cuántas gotas hay en 1 ml?",o:["10 gotas","20 gotas","60 gotas","100 gotas"],a:1,e:"1 ml equivale a 20 macrogotas. En el microgotero, 1 ml equivale a 60 microgotas."},
+{t:"Diluciones",q:"Diluís 1 g de un antibiótico en 10 ml. Indican 250 mg. ¿Cuántos ml cargás?",o:["1 ml","2,5 ml","4 ml","5 ml"],a:1,e:"1 g son 1000 mg en 10 ml, o sea 100 mg por ml. Para 250 mg cargás 2,5 ml."},
+{t:"Técnica aséptica",q:"Verdadero o falso: una persona vestida en forma estéril puede darle la espalda al campo estéril.",o:VF,a:1,f:1,e:"Falso. La espalda del camisolín no se considera estéril, así que siempre se mira de frente al campo estéril."},
+{t:"Técnica aséptica",q:"Verdadero o falso: si un elemento estéril toca una superficie no estéril, se considera contaminado.",o:VF,a:0,f:1,e:"Verdadero. Ante la duda, se considera contaminado y se reemplaza."},
+{t:"Aparatología",q:"¿Dónde se coloca la placa de retorno del electrobisturí monopolar?",o:["Sobre una masa muscular bien irrigada, cerca del sitio quirúrgico","Sobre una prominencia ósea","Sobre piel húmeda y con mucho vello","Sobre una prótesis metálica"],a:0,e:"Va sobre músculo bien irrigado, con piel seca y limpia, cerca del sitio quirúrgico y lejos de prominencias óseas y metales, para evitar quemaduras."},
+{t:"Aparatología",q:"Verdadero o falso: el electrobisturí bipolar necesita placa de retorno.",o:VF,a:1,f:1,e:"Falso. En el bipolar la corriente pasa solo entre las dos puntas de la pinza, así que no hace falta placa."},
+{t:"Residuos hospitalarios",q:"¿Dónde se descartan las agujas y hojas de bisturí usadas?",o:["En la bolsa de residuos comunes","En un descartador rígido para cortopunzantes","En la bolsa de ropa sucia","En la mesa de instrumental hasta el final"],a:1,e:"Los cortopunzantes van en un descartador rígido, resistente a perforaciones, para evitar accidentes."},
+{t:"Bioseguridad",q:"Verdadero o falso: las precauciones estándar se aplican solo a pacientes con infección conocida.",o:VF,a:1,f:1,e:"Falso. Se aplican a todos los pacientes, porque cualquiera puede estar infectado sin saberlo."},
+{t:"Signos vitales",q:"¿Cuál es la frecuencia cardíaca normal de un adulto en reposo?",o:["40 a 60 latidos/min","60 a 100 latidos/min","100 a 140 latidos/min","140 a 180 latidos/min"],a:1,e:"En un adulto en reposo lo normal es de 60 a 100 latidos por minuto."},
+{t:"Posiciones quirúrgicas",q:"En la posición de Trendelenburg, el paciente queda:",o:["Con la cabeza más baja que los pies","Con la cabeza más alta que los pies","Sentado","Boca abajo"],a:0,e:"Trendelenburg es decúbito dorsal con la cabeza más baja que los pies. La inversa, con la cabeza más alta, es el anti-Trendelenburg."},
+{t:"Posiciones quirúrgicas",q:"¿Qué posición se usa habitualmente para cirugías ginecológicas y perineales?",o:["Decúbito lateral","Litotomía","Prono","Fowler"],a:1,e:"En litotomía el paciente está boca arriba con las piernas elevadas y separadas sobre perneras."},
+{t:"Terminología quirúrgica",q:"¿Qué significa el sufijo \"-rrafia\"?",o:["Extirpación","Sutura o reparación","Abertura al exterior","Incisión"],a:1,e:"-rrafia es sutura (por ejemplo, herniorrafia). -ectomía es extirpación, -ostomía es abertura al exterior y -tomía es incisión."},
+{t:"Instrumental",q:"¿Cuál de estos instrumentos es una pinza de hemostasia?",o:["Pinza Kelly","Separador Farabeuf","Tijera Mayo","Portaagujas"],a:0,e:"La Kelly es una pinza de hemostasia. Farabeuf es separador, Mayo es tijera de corte y el portaagujas sirve para sostener la aguja."},
+{t:"Instrumental",q:"¿Para qué se usa el separador Farabeuf?",o:["Para cortar tejido","Para separar los bordes de la herida","Para clampear vasos","Para tomar la aguja"],a:1,e:"El Farabeuf es un separador manual que se usa en pares para abrir los planos y dar visión."},
+{t:"Materiales de cierre",q:"¿Cuál de estas suturas es no absorbible?",o:["Poliglactina 910","Catgut cromado","Nylon","Polidioxanona"],a:2,e:"El nylon es no absorbible. La poliglactina, el catgut y la polidioxanona son absorbibles."},
+{t:"Anestesia general",q:"¿Cuál es el orden de las fases de la anestesia general?",o:["Mantenimiento, inducción, recuperación","Inducción, mantenimiento, recuperación","Recuperación, inducción, mantenimiento","Inducción, recuperación, mantenimiento"],a:1,e:"Primero la inducción, después el mantenimiento durante la cirugía y por último la recuperación o despertar."},
+{t:"Anestesia local",q:"Tradicionalmente, ¿en qué zona se evita la lidocaína con adrenalina?",o:["Abdomen","Muslo","Dedos","Espalda"],a:2,e:"Se evita en zonas de circulación terminal, como dedos, nariz, orejas y pene, por el riesgo de isquemia por vasoconstricción."},
+{t:"Emergencias",q:"¿Cuál es el fármaco de primera elección en el shock anafiláctico?",o:["Adrenalina","Dantroleno","Furosemida","Atropina"],a:0,e:"La adrenalina es de primera elección en la anafilaxia."},
+{t:"Emergencias",q:"¿Qué signos son típicos del shock hipovolémico?",o:["Bradicardia y piel caliente","Taquicardia, hipotensión y piel fría y pálida","Hipertensión y piel roja","Fiebre alta y bradicardia"],a:1,e:"Al perder volumen el corazón se acelera, baja la presión y la piel se pone fría y pálida por vasoconstricción."},
+{t:"Látex",q:"Si un paciente es alérgico al látex, ¿cuándo conviene programar su cirugía?",o:["Al final del día","En el primer turno de la mañana","Después de una cirugía con guantes de látex","Da igual el horario"],a:1,e:"Se programa a primera hora, en un quirófano preparado libre de látex, cuando hay menos partículas de látex en el ambiente."},
+{t:"Lavado de manos",q:"¿Cuál de estos NO es uno de los 5 momentos del lavado de manos de la OMS?",o:["Antes del contacto con el paciente","Después de exposición a fluidos corporales","Antes de entrar al edificio del hospital","Después del contacto con el entorno del paciente"],a:2,e:"Los 5 momentos son: antes del contacto con el paciente, antes de una tarea aséptica, después de exposición a fluidos, después del contacto con el paciente y después del contacto con su entorno."},
+{t:"Esterilización",q:"¿Qué microorganismo se usa como indicador biológico del autoclave?",o:["Escherichia coli","Geobacillus stearothermophilus","Staphylococcus aureus","Candida albicans"],a:1,e:"Las esporas de Geobacillus stearothermophilus son muy resistentes al vapor, por eso se usan para controlar el autoclave."},
+{t:"Esterilización",q:"¿Qué necesita el material esterilizado con óxido de etileno antes de usarse?",o:["Secado al sol","Un período de aireación","Enjuague con agua","Nada"],a:1,e:"El óxido de etileno es tóxico, así que el material necesita aireación para eliminar los residuos del gas."},
+{t:"Espécimen quirúrgico",q:"Una biopsia por congelación (intraoperatoria) se envía:",o:["En formol al 10 %","En fresco, sin fijador","En alcohol","En agua destilada"],a:1,e:"Va en fresco y rápido, sin fijador, porque el patólogo la congela para dar el resultado durante la cirugía."},
+{t:"Cesárea",q:"¿Cuál es la incisión más habitual en una cesárea?",o:["Pfannenstiel","McBurney","Kocher","Mediana supraumbilical"],a:0,e:"La Pfannenstiel es una incisión transversal baja, por encima del pubis."},
+{t:"Apendicectomía",q:"¿Qué incisión se usa clásicamente en la apendicectomía abierta?",o:["Pfannenstiel","McBurney","Kocher","Subcostal izquierda"],a:1,e:"La incisión de McBurney es oblicua, en la fosa ilíaca derecha."},
+{t:"Hernioplastia",q:"¿Qué material se usa con más frecuencia como malla en la hernioplastia?",o:["Seda","Polipropileno","Catgut","Acero"],a:1,e:"La malla de polipropileno es la más usada para reforzar la pared."},
+{t:"Recuento quirúrgico",q:"¿Cuál es el objetivo principal del recuento quirúrgico?",o:["Controlar el gasto del hospital","Evitar que quede material olvidado dentro del paciente","Saber cuánto dura la cirugía","Ordenar la mesa"],a:1,e:"El recuento de material blanco, cortopunzantes e instrumental evita que quede un cuerpo extraño dentro del paciente."}
 ];
-const L="ABCD";let i=0,ok=0,wrong=[];
+const N=10,L="ABCD";let Q=[],i=0,ok=0,wrong=[];
+const mix=a=>{a=a.slice();for(let k=a.length-1;k>0;k--){const j=Math.floor(Math.random()*(k+1));[a[k],a[j]]=[a[j],a[k]]}return a};
+function deal(){
+  Q=mix(BANK).slice(0,N).map(x=>{
+    if(x.f)return x;
+    const idx=mix(x.o.map((_,k)=>k));
+    return {...x,o:idx.map(k=>x.o[k]),a:idx.indexOf(x.a)};
+  });
+  i=0;ok=0;wrong=[];
+}
 const box=document.getElementById('quiz'),cnt=document.getElementById('cnt'),pts=document.getElementById('pts'),prog=document.getElementById('prog');
 function show(){
   const x=Q[i];
@@ -154,11 +194,11 @@ function end(){
   prog.style.width='100%';cnt.textContent='Terminado';
   const msg=ok>=8?'¡Muy bien! Estás bien preparado.':ok>=6?'Bien. Repasá los temas que fallaste.':'Hay que repasar. ¡Todavía hay tiempo!';
   box.innerHTML=`<div class="res"><p class="q">Tu resultado</p><div class="big">${ok}/${Q.length}</div><p>${msg}</p>`+
-   (wrong.length?`<p>Temas para repasar:</p><ul class="rev">${wrong.map(n=>`<li>${Q[n].t}</li>`).join('')}</ul>`:'')+
-   `<button id="again" class="go again">Volver a empezar</button></div>`;
-  document.getElementById('again').addEventListener('click',()=>{i=0;ok=0;wrong=[];show()});
+   (wrong.length?`<p>Temas para repasar:</p><ul class="rev">${[...new Set(wrong.map(n=>Q[n].t))].map(t=>`<li>${t}</li>`).join('')}</ul>`:'')+
+   `<button id="again" class="go again">Nueva tanda de 10 preguntas</button></div>`;
+  document.getElementById('again').addEventListener('click',()=>{deal();show()});
 }
-show();
+deal();show();
 }
 </script>
 </body>
