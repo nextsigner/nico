@@ -53,6 +53,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 .exp.no{border-color:var(--bad)}
 .go{width:100%;background:var(--ok);color:#000;border:0;border-radius:14px;padding:18px;font-size:22px;min-height:60px}
 .hide{display:none}
+.term{font-size:clamp(28px,7vw,38px);color:#fff}
 .lead{color:var(--ok);margin:0 0 6px;font-size:19px}
 .pic{background:#fff;border-radius:14px;padding:12px;margin:0 0 16px;display:flex;justify-content:center}
 .pic img{max-width:100%;max-height:260px;object-fit:contain}
@@ -140,16 +141,16 @@ const BANK=[
 {k:"Cálculo",t:"Sangre",q:"La volemia se estima dividiendo el peso por 13. ¿Cuánta sangre tiene una persona de 65 kg?",o:["3 litros","5 litros","6,5 litros","8 litros"],a:1,e:"65 ÷ 13 = 5 litros."},
 
 // ===== RECONOCER LA DEFINICIÓN =====
-{k:"Definición",t:"Esterilización",q:"«Completa ausencia de gérmenes en cualquiera de sus formas.»",o:["Desinfección","Esterilidad","Antisepsia","Limpieza"],a:1,e:"Es la esterilidad. La desinfección no elimina esporas y la antisepsia se hace sobre tejidos vivos."},
-{k:"Definición",t:"Antisepsia",q:"«Proceso que destruye la mayoría de los microorganismos sobre superficies vivientes, como la piel.»",o:["Esterilización","Desinfección","Antisepsia","Limpieza"],a:2,e:"Antisepsia es sobre superficies vivas. La desinfección es sobre superficies inanimadas."},
-{k:"Definición",t:"Recuento quirúrgico",q:"«Elemento olvidado dentro del paciente en la herida quirúrgica.»",o:["Oblito","Espécimen","Seroma","Granuloma"],a:0,e:"Es un oblito. El recuento quirúrgico existe para evitarlos."},
-{k:"Definición",t:"Hemorragia",q:"«Vómito de sangre procedente del aparato digestivo.»",o:["Hemoptisis","Hematemesis","Epistaxis","Melena"],a:1,e:"Hematemesis. La hemoptisis es sangre que viene de pulmones o bronquios."},
-{k:"Definición",t:"Hemorragia",q:"«Heces negras, viscosas y malolientes por sangrado del tubo digestivo alto.»",o:["Proctorragia","Hematuria","Melena","Metrorragia"],a:2,e:"Melena: la sangre digerida en el estómago pone las heces negras. La proctorragia es sangre roja por el ano."},
-{k:"Definición",t:"Shock",q:"«Estado con hipoperfusión e hipoxia tisular en diferentes órganos que, si no se corrige, produce lesiones irreversibles.»",o:["Shock","Hipertermia maligna","Paro cardiorrespiratorio","Anafilaxia"],a:0,e:"Es la definición de shock: hay hipoperfusión (poco flujo de sangre) e hipoxia tisular (poco oxígeno en los tejidos)."},
-{k:"Definición",t:"Anestesia general",q:"«Pérdida reversible de la conciencia, la sensibilidad y los reflejos motores, con fin quirúrgico.»",o:["Anestesia local","Anestesia regional","Anestesia general","Sedación"],a:2,e:"Es la anestesia general. Sus objetivos son sedación, hipnosis, analgesia y relajación muscular."},
-{k:"Definición",t:"Aspectos legales",q:"«Conformidad libre, voluntaria y consciente del paciente para una intervención, tras recibir información adecuada.»",o:["Historia clínica","Consentimiento informado","Parte quirúrgico","Lista de verificación"],a:1,e:"Es el consentimiento informado. Lo explica el médico y sin él firmado no se puede operar, salvo urgencias u orden judicial."},
-{k:"Definición",t:"Terminología quirúrgica",q:"«Abocar un órgano al exterior.» ¿Qué sufijo corresponde?",o:["-ectomía","-ostomía","-rafia","-pexia"],a:1,e:"-ostomía es abocar al exterior (colostomía). -ectomía es extirpar, -rafia es suturar y -pexia es fijar."},
-{k:"Definición",t:"Farmacología",q:"«Tiempo después del cual solo la mitad del fármaco administrado sigue activo.»",o:["Efecto pico","Inicio de acción","Vida media","Índice terapéutico"],a:2,e:"Es la vida media. El efecto pico es el momento de máxima potencia."},
+{k:"Definición",t:"Esterilización",q:"Esterilidad",o:["Completa ausencia de gérmenes en cualquiera de sus formas.","Reducción de microorganismos sobre superficies inanimadas, sin eliminar esporas.","Destrucción de la mayoría de los microorganismos sobre la piel y los tejidos.","Eliminación por arrastre de la suciedad y la materia orgánica."],a:0,e:"Esterilidad es la ausencia total de gérmenes. Las otras opciones definen desinfección, antisepsia y limpieza."},
+{k:"Definición",t:"Antisepsia",q:"Antisepsia",o:["Completa ausencia de gérmenes en cualquiera de sus formas.","Proceso que destruye la mayoría de los microorganismos sobre superficies vivientes, como la piel.","Reducción de microorganismos sobre superficies inanimadas, como pisos y muebles.","Eliminación por arrastre de la suciedad y la materia orgánica."],a:1,e:"La antisepsia se hace sobre tejido vivo. Sobre superficies inanimadas es desinfección."},
+{k:"Definición",t:"Recuento quirúrgico",q:"Oblito",o:["Muestra de tejido que se envía a anatomía patológica.","Elemento olvidado dentro del paciente en la herida quirúrgica.","Colección de líquido seroso en la herida.","Cuerpo extraño que el paciente elimina espontáneamente."],a:1,e:"Un oblito es un elemento olvidado dentro del paciente. El recuento quirúrgico existe para evitarlos."},
+{k:"Definición",t:"Hemorragia",q:"Hematemesis",o:["Expectoración de sangre que viene de los pulmones o los bronquios.","Hemorragia nasal.","Vómito de sangre procedente del aparato digestivo.","Presencia de sangre en la orina."],a:2,e:"Hematemesis es vómito de sangre. Las otras son hemoptisis, epistaxis y hematuria."},
+{k:"Definición",t:"Hemorragia",q:"Melena",o:["Pérdida de sangre roja o fresca por el ano.","Heces negras, viscosas y malolientes por sangrado del tubo digestivo alto.","Hemorragia uterina.","Vómito de sangre procedente del aparato digestivo."],a:1,e:"Melena: la sangre digerida en el estómago pone las heces negras. Las otras son proctorragia, metrorragia y hematemesis."},
+{k:"Definición",t:"Shock",q:"Shock",o:["Detención súbita de la actividad cardíaca y respiratoria.","Desorden metabólico provocado por anestésicos halogenados y succinilcolina.","Estado de hipoperfusión e hipoxia tisular en distintos órganos que, si no se corrige, produce lesiones irreversibles.","Reacción inmediata a las proteínas del látex."],a:2,e:"El shock es hipoperfusión con hipoxia tisular. Las otras definen paro cardiorrespiratorio, hipertermia maligna y alergia al látex."},
+{k:"Definición",t:"Anestesia general",q:"Anestesia general",o:["Pérdida temporal de la sensibilidad en una zona limitada del cuerpo.","Insensibilidad de una región por anestésico aplicado alrededor de los nervios que la inervan.","Pérdida permanente de la sensibilidad por lesión de un nervio.","Pérdida reversible de la conciencia, la sensibilidad y los reflejos motores, con fin quirúrgico."],a:3,e:"La general es reversible y con pérdida de conciencia. Las dos primeras son la local y la regional."},
+{k:"Definición",t:"Aspectos legales",q:"Consentimiento informado",o:["Conformidad libre, voluntaria y consciente del paciente para una intervención, tras recibir información adecuada.","Planilla donde el circulante registra el recuento de gasas e instrumental.","Lista de chequeo que se firma en cada fase de la cirugía.","Orden médica con los estudios prequirúrgicos que debe hacerse el paciente."],a:0,e:"El consentimiento lo explica el médico, y sin él firmado no se opera, salvo urgencias u orden judicial."},
+{k:"Definición",t:"Terminología quirúrgica",q:"-ostomía (sufijo)",o:["Extirpar un órgano o tejido.","Suturar.","Fijar un tejido.","Abocar un órgano al exterior."],a:3,e:"-ostomía es abocar al exterior (colostomía). Las otras son -ectomía, -rafia y -pexia."},
+{k:"Definición",t:"Farmacología",q:"Vida media de un fármaco",o:["Tiempo desde la administración hasta que se notan sus efectos.","Tiempo después del cual solo la mitad del fármaco administrado sigue activo.","Tiempo hasta que el fármaco alcanza su máxima potencia.","Relación entre la dosis tóxica y la dosis terapéutica."],a:1,e:"Vida media es cuando queda activa la mitad. Las otras son inicio de acción, efecto pico e índice terapéutico."},
 
 // ===== IDENTIFICAR LA IMAGEN =====
 {k:"Imagen",t:"Instrumental",img:"kocher",q:"¿Qué instrumento es este?",o:["Pinza Kocher","Pinza Allis","Tijera de Mayo","Pinza Backhaus"],a:0,e:"Es una pinza Kocher: hemostática larga, recta y con dientes en la punta."},
@@ -201,7 +202,7 @@ const BANK=[
 ];
 const L="ABCD";let Q=[],i=0,ok=0,wrong=[];
 const mix=a=>{a=a.slice();for(let k=a.length-1;k>0;k--){const j=Math.floor(Math.random()*(k+1));[a[k],a[j]]=[a[j],a[k]]}return a};
-const LEAD={"Definición":"Reconocé la definición:","Caso":"Caso planteado:","Cálculo":"Resolvé:","V o F":"Verdadero o falso:"};
+const LEAD={"Definición":"Elegí la definición correcta de:","Caso":"Caso planteado:","Cálculo":"Resolvé:","V o F":"Verdadero o falso:"};
 const box=document.getElementById('quiz'),cnt=document.getElementById('cnt'),pts=document.getElementById('pts'),prog=document.getElementById('prog');
 function deal(n){
   Q=mix(BANK).slice(0,n).map(x=>{
@@ -221,7 +222,7 @@ function start(){
 function show(){
   const x=Q[i];
   cnt.textContent=`Pregunta ${i+1} de ${Q.length}`;pts.textContent=`Aciertos: ${ok}`;prog.style.width=(i/Q.length*100)+'%';
-  box.innerHTML=`<span class="tag">${x.k} · ${x.t}</span>`+(LEAD[x.k]?`<p class="lead">${LEAD[x.k]}</p>`:'')+`<p class="q">${x.q}</p>`+
+  box.innerHTML=`<span class="tag">${x.k} · ${x.t}</span>`+(LEAD[x.k]?`<p class="lead">${LEAD[x.k]}</p>`:'')+`<p class="q${x.k==="Definición"?" term":""}">${x.q}</p>`+
     (x.img?`<div class="pic"><img src="${IMG[x.img]}" alt="Imagen para identificar"></div>`:'')+
     x.o.map((o,k)=>`<button class="opt" data-k="${k}">${L[k]}) ${o}</button>`).join('')+
     `<div id="exp" class="exp hide"></div><button id="next" class="go hide">${i<Q.length-1?'Siguiente':'Ver resultado'}</button>`;
