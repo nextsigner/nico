@@ -242,11 +242,13 @@ var COMBUSTIBLES = { 1: "Nafta", 2: "Metanol", 3: "Etanol", 4: "Diésel", 5: "GL
 // ---------- Sesión con el ELM327 ----------
 
 // enviar(texto) -> bool. avisos: { estado(texto), fallo(texto), registro(texto) }, todos opcionales.
-// Las tareas son generadores: cada yield manda una orden y sigue cuando llega la respuesta (todo hasta ">").
+// Cada orden se manda con mandar() y sigue en una función cuando llega la respuesta (todo hasta ">").
+// A propósito no usa funciones generadoras (yield): con lecturas largas Runik se cerraba.
 function Sesion(enviar, avisos) {
     this.enviar = enviar
     this.avisos = avisos || {}
-    this.tarea = null
+    this.ocupada = false
+    this.espera = null
     this.protocolo = 6
     this.vin = ""
     this.version = ""
@@ -254,33 +256,33 @@ function Sesion(enviar, avisos) {
     this.cortar = false
 }
 Sesion.prototype.avisar = function (cual, texto) { if (this.avisos[cual]) this.avisos[cual](texto) }
-Sesion.prototype.ocupada = function () { return this.tarea !== null }
 
-// Arranca una tarea. al terminar llama a listo(resultado)
-Sesion.prototype.correr = function (generador, listo) {
-    if (this.tarea) return false
+// Arranca una tarea: una función de Sesion que recibe como único parámetro a quién avisarle al terminar
+Sesion.prototype.correr = function (tarea, listo) {
+    if (this.ocupada) return false
+    var self = this
+    this.ocupada = true
     this.cortar = false
-    this.tarea = generador
-    this.listo = listo
-    this.seguir(undefined)
+    tarea.call(this, function (resultado) {
+        self.ocupada = false
+        listo(resultado)
+    })
     return true
 }
-Sesion.prototype.seguir = function (respuesta) {
-    var paso = this.tarea.next(respuesta)
-    if (paso.done) {
-        var listo = this.listo
-        this.tarea = null
-        this.espera = null
-        if (listo) listo(paso.value)
-        return
-    }
-    var o = typeof paso.value === "string" ? { t: paso.value } : paso.value
-    this.espera = { quiere: o.quiere || null, opcional: !!o.opcional, vence: Date.now() + (o.ms || 10000) }
-    this.avisar("registro", "> " + o.t)
-    if (!this.enviar(o.t + "\r")) this.caer("No se pudo enviar al adaptador")
+// op: { quiere: expresión que tiene que cumplir la respuesta, opcional: si no contesta se sigue, ms }
+Sesion.prototype.mandar = function (texto, sigue, op) {
+    op = op || {}
+    this.espera = { sigue: sigue, quiere: op.quiere || null, opcional: !!op.opcional, vence: Date.now() + (op.ms || 10000) }
+    this.avisar("registro", "> " + texto)
+    if (!this.enviar(texto + "\r")) this.caer("No se pudo enviar al adaptador")
+}
+Sesion.prototype.contestar = function (texto) {
+    var sigue = this.espera.sigue
+    this.espera = null
+    sigue.call(this, texto)
 }
 Sesion.prototype.caer = function (motivo) {
-    this.tarea = null
+    this.ocupada = false
     this.espera = null
     this.avisar("fallo", motivo)
 }
@@ -288,55 +290,71 @@ Sesion.prototype.caer = function (motivo) {
 Sesion.prototype.llego = function (texto) {
     texto = texto.replace(/\0/g, "").trim()
     if (texto !== "") this.avisar("registro", texto.replace(/[\r\n]+/g, "\n"))
-    if (!this.tarea || !this.espera || texto === "") return
+    if (!this.espera || texto === "") return
     if (this.espera.quiere && !this.espera.quiere.test(texto)) return   // resto de algo anterior
-    this.seguir(texto)
+    this.contestar(texto)
 }
 // Hay que llamarla varias veces por segundo
 Sesion.prototype.reloj = function () {
-    if (!this.tarea || !this.espera || Date.now() < this.espera.vence) return
-    if (this.espera.opcional) this.seguir("")
+    if (!this.espera || Date.now() < this.espera.vence) return
+    if (this.espera.opcional) this.contestar("")
     else this.caer("El adaptador dejó de contestar")
 }
 
-Sesion.prototype.pedir = function* (pedido) {
-    return respuestas(yield pedido, this.protocolo, pedido)
+// paso(elemento, seguir) para cada elemento, uno después del otro
+Sesion.prototype.deAUno = function (lista, paso, fin) {
+    var self = this, i = 0
+    function seguir() {
+        if (i < lista.length) paso.call(self, lista[i++], seguir)
+        else fin.call(self)
+    }
+    seguir()
+}
+Sesion.prototype.mandarTodas = function (ordenes, fin) {
+    this.deAUno(ordenes, function (o, seguir) { this.mandar(o, seguir) }, fin)
+}
+Sesion.prototype.pedir = function (pedido, sigue) {
+    this.mandar(pedido, function (t) { sigue.call(this, respuestas(t, this.protocolo, pedido)) })
 }
 
-// Prepara el adaptador y busca el auto. Devuelve si el auto contestó
-Sesion.prototype.iniciar = function* () {
+// Prepara el adaptador y busca el auto. Da si el auto contestó
+Sesion.prototype.iniciar = function (fin) {
     this.avisar("estado", "Preparando el adaptador...")
-    var v = yield { t: "ATZ", quiere: /ELM|OBD|V\s*\d/i, opcional: true, ms: 5000 }
-    var m = v.match(/(ELM|OBD)[^\r\n]*/i)
-    this.version = m ? m[0].trim() : "Desconocida"
-    // Sin eco, sin renglones de más, con encabezados, espera automática y protocolo automático
-    yield { t: "ATE0", quiere: /OK/ }
-    var ajustes = ["ATL0", "ATS0", "ATH1", "ATAT1"]
-    for (var i = 0; i < ajustes.length; i++) yield ajustes[i]
-    return yield* this.buscarAuto()
+    this.mandar("ATZ", function (v) {
+        var m = v.match(/(ELM|OBD)[^\r\n]*/i)
+        this.version = m ? m[0].trim() : "Desconocida"
+        // Sin eco, sin renglones de más, con encabezados y espera automática
+        this.mandar("ATE0", function () {
+            this.mandarTodas(["ATL0", "ATS0", "ATH1", "ATAT1"], function () { this.buscarAuto(fin) })
+        }, { quiere: /OK/ })
+    }, { quiere: /ELM|OBD|V\s*\d/i, opcional: true, ms: 5000 })
 }
-Sesion.prototype.buscarAuto = function* () {
+Sesion.prototype.buscarAuto = function (fin) {
     this.avisar("estado", "Buscando el auto...")
-    yield "ATSP0"
-    var r = yield { t: "0100", ms: 40000 }
-    var n = yield "ATDPN"                            // "A6": automático, protocolo 6
-    this.protocolo = parseInt(n.replace(/[^0-9A-F]/gi, "").slice(-1), 16) || 6
-    this.hayAuto = respuestas(r, this.protocolo, "0100").length > 0
-    if (this.hayAuto && this.vin === "") this.vin = yield* this.leerVin()
-    return this.hayAuto
+    this.mandar("ATSP0", function () {
+        this.mandar("0100", function (r) {
+            this.mandar("ATDPN", function (n) {                 // "A6": automático, protocolo 6
+                this.protocolo = parseInt(n.replace(/[^0-9A-F]/gi, "").slice(-1), 16) || 6
+                this.hayAuto = respuestas(r, this.protocolo, "0100").length > 0
+                if (!this.hayAuto || this.vin !== "") { fin(this.hayAuto); return }
+                this.leerVin(function () { fin(true) })
+            })
+        }, { ms: 40000 })
+    })
 }
-Sesion.prototype.leerVin = function* () {
-    var r = yield* this.pedir("0902")
-    if (!r.length) return ""
-    var d = []
-    if (this.protocolo >= 6) d = r[0].datos.slice(1)                        // cantidad y 17 letras
-    else r.forEach(function (m) { if (m.id === r[0].id) d = d.concat(m.datos.slice(1)) })   // 4 letras por renglón
-    return aTexto(d).slice(-17)
+Sesion.prototype.leerVin = function (fin) {
+    this.pedir("0902", function (r) {
+        var d = []
+        if (r.length && this.protocolo >= 6) d = r[0].datos.slice(1)                        // cantidad y 17 letras
+        else r.forEach(function (m) { if (m.id === r[0].id) d = d.concat(m.datos.slice(1)) })   // 4 letras por renglón
+        this.vin = aTexto(d).slice(-17)
+        fin.call(this)
+    })
 }
 
 // [{modulo, luz, guardados, pendientes, permanentes}]. Las listas traen {codigo, texto}
-Sesion.prototype.leerCodigos = function* () {
-    var self = this, porId = {}, orden = []
+Sesion.prototype.leerCodigos = function (fin) {
+    var porId = {}, orden = []
     function de(id) {
         if (!porId[id]) {
             porId[id] = { modulo: nombreModulo(id), luz: false, guardados: [], pendientes: [], permanentes: [] }
@@ -345,151 +363,160 @@ Sesion.prototype.leerCodigos = function* () {
         return porId[id]
     }
     this.avisar("estado", "Leyendo códigos...")
-    var estado = yield* this.pedir("0101")
-    estado.forEach(function (m) { de(m.id).luz = (m.datos[0] & 0x80) !== 0 })
-    var modos = [["03", "guardados"], ["07", "pendientes"], ["0A", "permanentes"]]
-    for (var i = 0; i < modos.length; i++) {
-        var r = yield* this.pedir(modos[i][0])
-        r.forEach(function (m) {
-            var lista = de(m.id)[modos[i][1]]
-            codigosDe(m, self.protocolo).forEach(function (c) {
-                if (!lista.some(function (x) { return x.codigo === c })) lista.push({ codigo: c, texto: describir(c) })
+    this.pedir("0101", function (estado) {
+        estado.forEach(function (m) { de(m.id).luz = (m.datos[0] & 0x80) !== 0 })
+        this.deAUno([["03", "guardados"], ["07", "pendientes"], ["0A", "permanentes"]], function (modo, seguir) {
+            this.pedir(modo[0], function (r) {
+                var protocolo = this.protocolo
+                r.forEach(function (m) {
+                    var lista = de(m.id)[modo[1]]
+                    codigosDe(m, protocolo).forEach(function (c) {
+                        if (!lista.some(function (x) { return x.codigo === c })) lista.push({ codigo: c, texto: describir(c) })
+                    })
+                })
+                seguir()
             })
-        })
-    }
-    return orden.map(function (id) { return porId[id] })
+        }, function () { fin(orden.map(function (id) { return porId[id] })) })
+    })
 }
 
 // Los datos que ofrece el auto: ["05", "0C", ...]
-Sesion.prototype.datosDisponibles = function* () {
+Sesion.prototype.datosDisponibles = function (fin) {
     var hay = {}
-    for (var base = 0; base < 0x80; base += 0x20) {
-        var r = yield* this.pedir("01" + hex(base, 2)), sigue = false
-        r.forEach(function (m) {
-            for (var i = 0; i < 32 && (i >> 3) < m.datos.length; i++)
-                if (m.datos[i >> 3] & (0x80 >> (i & 7))) {
-                    hay[hex(base + i + 1, 2)] = true
-                    if (i === 31) sigue = true
-                }
+    function leer(base) {
+        this.pedir("01" + hex(base, 2), function (r) {
+            var sigue = false
+            r.forEach(function (m) {
+                for (var i = 0; i < 32 && (i >> 3) < m.datos.length; i++)
+                    if (m.datos[i >> 3] & (0x80 >> (i & 7))) {
+                        hay[hex(base + i + 1, 2)] = true
+                        if (i === 31) sigue = true
+                    }
+            })
+            if (sigue && base < 0x60) leer.call(this, base + 0x20)
+            else fin(ORDEN.filter(function (p) { return hay[p] }))
         })
-        if (!sigue) break
     }
-    return ORDEN.filter(function (p) { return hay[p] })
+    leer.call(this, 0)
 }
 // Lee los datos una y otra vez hasta que cortar sea verdadero. llego(pid, texto)
-Sesion.prototype.enVivo = function* (pids, llego) {
+Sesion.prototype.enVivo = function (pids, llego, fin) {
+    // Los importantes en cada vuelta y 3 de los demás
     var rapidos = pids.filter(function (p) { return RAPIDOS.indexOf(p) >= 0 })
     var lentos = pids.filter(function (p) { return RAPIDOS.indexOf(p) < 0 })
-    var l = 0, sinNada = 0
-    while (!this.cortar && pids.length) {
-        // Los importantes en cada vuelta y 3 de los demás
-        var vuelta = rapidos.slice()
-        for (var k = 0; k < 3 && k < lentos.length; k++) vuelta.push(lentos[l++ % lentos.length])
-        for (var i = 0; i < vuelta.length && !this.cortar; i++) {
-            var r = yield* this.pedir("01" + vuelta[i])
-            var v = r.length ? valor(vuelta[i], r[0].datos) : null
+    var porVuelta = rapidos.length + Math.min(3, lentos.length)
+    var i = 0, l = 0, sinNada = 0
+    function otro() {
+        if (this.cortar || !pids.length) { fin(true); return }
+        if (sinNada >= 12) { fin(false); return }               // se apagó el contacto
+        var pid = i < rapidos.length ? rapidos[i] : lentos[l++ % lentos.length]
+        i = (i + 1) % porVuelta
+        this.pedir("01" + pid, function (r) {
+            var v = r.length ? valor(pid, r[0].datos) : null
             sinNada = v === null ? sinNada + 1 : 0
-            llego(vuelta[i], v === null ? "sin dato" : v)
-            if (sinNada >= 12) return false          // se apagó el contacto
-        }
+            llego(pid, v === null ? "sin dato" : v)
+            otro.call(this)
+        })
     }
-    return true
+    otro.call(this)
 }
 
 // [{nombre, valor}]
-Sesion.prototype.leerInformacion = function* () {
-    this.avisar("estado", "Leyendo información...")
-    var r = [], x
+Sesion.prototype.leerInformacion = function (fin) {
+    var r = []
     function poner(nombre, v) { if (v) r.push({ nombre: nombre, valor: v }) }
-    if (this.hayAuto) {
-        if (this.vin === "") this.vin = yield* this.leerVin()
-        poner("Número de chasis (VIN)", this.vin || "El auto no lo informa")
-        if (this.protocolo >= 6) {
-            x = yield* this.pedir("090A")
-            x.forEach(function (m) { poner("Nombre de la computadora", aTexto(m.datos.slice(1))) })
-            x = yield* this.pedir("0904")
+    function adaptador() {
+        this.mandar("ATRV", function (v) {
+            poner("Batería", v.replace(/[^0-9.]/g, "").replace(".", ",") + " V")
+            this.mandar("ATDP", function (p) {
+                if (this.hayAuto) poner("Protocolo", p.replace(/^AUTO,\s*/i, ""))
+                poner("Adaptador", this.version)
+                fin(r)
+            })
+        })
+    }
+    this.avisar("estado", "Leyendo información...")
+    if (!this.hayAuto) { adaptador.call(this); return }
+    poner("Número de chasis (VIN)", this.vin || "El auto no lo informa")
+    var pedidos = [
+        ["0151", function (x) { poner("Combustible", COMBUSTIBLES[x[0].datos[0]]) }],
+        ["0131", function (x) { poner("Desde el último borrado de códigos", valor("31", x[0].datos) + " km") }],
+        ["0121", function (x) { poner("Con la luz de motor prendida", valor("21", x[0].datos) + " km") }]
+    ]
+    if (this.protocolo >= 6) pedidos.unshift(
+        ["090A", function (x) { x.forEach(function (m) { poner("Nombre de la computadora", aTexto(m.datos.slice(1))) }) }],
+        ["0904", function (x) {
             x.forEach(function (m) {
                 for (var i = 1; i + 15 < m.datos.length; i += 16)
                     poner("Programa de " + nombreModulo(m.id).toLowerCase(), aTexto(m.datos.slice(i, i + 16)))
             })
-        }
-        x = yield* this.pedir("0151")
-        if (x.length) poner("Combustible", COMBUSTIBLES[x[0].datos[0]])
-        x = yield* this.pedir("0131")
-        if (x.length) poner("Desde el último borrado de códigos", valor("31", x[0].datos) + " km")
-        x = yield* this.pedir("0121")
-        if (x.length) poner("Con la luz de motor prendida", valor("21", x[0].datos) + " km")
-    }
-    x = yield "ATRV"
-    poner("Batería", x.replace(/[^0-9.]/g, "").replace(".", ",") + " V")
-    if (this.hayAuto) {
-        x = yield "ATDP"
-        poner("Protocolo", x.replace(/^AUTO,\s*/i, ""))
-    }
-    poner("Adaptador", this.version)
-    return r
+        }])
+    this.deAUno(pedidos, function (p, seguir) {
+        this.pedir(p[0], function (x) { if (x.length) p[1](x); seguir() })
+    }, adaptador)
 }
 
-// Pide un dato a un módulo. null: no contestó. []: contestó que no lo tiene
-Sesion.prototype.pedirModulo = function* (pedido, responde) {
-    for (var intento = 0; intento < 2; intento++) {
-        var t = yield pedido, contesto = false, esperando = false
+// Pide un dato a un módulo. Da null si no contestó y [] si contestó que no lo tiene
+Sesion.prototype.pedirModulo = function (pedido, responde, sigue, repetido) {
+    this.mandar(pedido, function (t) {
         var ok = respuestas(t, this.protocolo, pedido).filter(function (m) { return m.id === responde })
-        if (ok.length) return ok[0].datos
+        if (ok.length) { sigue.call(this, ok[0].datos); return }
+        var contesto = false, esperando = false
         mensajes(t, this.protocolo).forEach(function (m) {
             if (m.id !== responde || m.datos[0] !== 0x7F) return
             contesto = true
             if (m.datos[2] === 0x78) esperando = true          // "ya te contesto"
         })
-        if (!esperando) return contesto ? [] : null
-        yield "ATSTFF"                                         // darle más tiempo y preguntar de nuevo
-    }
-    return []
+        if (!esperando || repetido) { sigue.call(this, contesto ? [] : null); return }
+        this.mandar("ATSTFF", function () { this.pedirModulo(pedido, responde, sigue, true) })   // darle más tiempo
+    })
 }
-// Recorre los módulos. encontrado({nombre, direccion, datos: [texto], codigos, leyoCodigos}) por cada uno que contesta
-Sesion.prototype.buscarModulos = function* (encontrado) {
-    if (this.protocolo !== 6 && this.protocolo !== 8) return -1     // solo CAN de 11 bits
-    var lista = [], i, hallados = 0
-    for (i = 0; i < 8; i++) lista.push([hex(0x7E0 + i, 3), 8, nombreModulo(hex(0x7E8 + i, 3))])
+// Recorre los módulos. encontrado({nombre, direccion, datos: [texto], codigos, leyoCodigos}) por cada uno que
+// contesta. Al terminar da cuántos son, o -1 si el auto no es CAN de 11 bits
+Sesion.prototype.buscarModulos = function (encontrado, fin) {
+    if (this.protocolo !== 6 && this.protocolo !== 8) { fin(-1); return }
+    var lista = [], n = 0, hallados = 0
+    for (var i = 0; i < 8; i++)
+        lista.push({ dir: hex(0x7E0 + i, 3), responde: hex(0x7E8 + i, 3), nombre: nombreModulo(hex(0x7E8 + i, 3)), comun: true })
     if (this.vin === "" || esVw(this.vin))
-        MODULOS_VW.forEach(function (m) { lista.push([m[0], 0x6A, m[1]]) })
+        MODULOS_VW.forEach(function (m) {
+            lista.push({ dir: m[0], responde: hex(parseInt(m[0], 16) + 0x6A, 3), nombre: m[1], comun: false })
+        })
 
-    for (i = 0; i < lista.length && !this.cortar; i++) {
-        var dir = lista[i][0], responde = hex(parseInt(dir, 16) + lista[i][1], 3)
-        this.avisar("estado", "Buscando módulos: " + (i + 1) + " de " + lista.length)
-        yield "ATST64"                 // hasta 0,4 segundos por módulo
-        yield "ATSH" + dir
-        yield "ATCRA" + responde
-        yield "ATFCSH" + dir           // a quién pedirle que siga cuando la respuesta es larga
-        yield "ATFCSD300000"
-        yield "ATFCSM1"
-        var m = { nombre: lista[i][2], direccion: dir, datos: [], codigos: [], leyoCodigos: false }
-        var d = yield* this.pedirModulo("22F187", responde)        // número de pieza
-        if (d === null) {
-            // Los que no conocen ese servicio pueden ser computadoras comunes de OBD
-            if (i >= 8) continue
-            d = yield* this.pedirModulo("0100", responde)
-            if (d === null) continue
-        } else {
-            if (aTexto(d)) m.datos.push("Pieza " + aTexto(d))
-            d = yield* this.pedirModulo("22F197", responde)        // nombre que se da el módulo
-            if (d && aTexto(d)) m.datos.push(aTexto(d))
-            d = yield* this.pedirModulo("22F189", responde)        // versión del programa
-            if (d && aTexto(d)) m.datos.push("Programa " + aTexto(d))
-            // Códigos presentes, pendientes o guardados
-            var t = yield* this.pedirModulo("19020D", responde)
-            if (t && t.length) {
-                m.leyoCodigos = true
-                m.codigos = codigosUds(t).map(function (c) {
-                    return { codigo: c.codigo, texto: describir(c.codigo) + " (" + c.estado + ", detalle " + c.detalle + ")" }
+    this.deAUno(lista, function (q, seguir) {
+        if (this.cortar) { seguir(); return }
+        this.avisar("estado", "Buscando módulos: " + (++n) + " de " + lista.length)
+        // Hasta 0,4 segundos por módulo. Los ATFC: a quién pedirle que siga cuando la respuesta es larga
+        this.mandarTodas(["ATST64", "ATSH" + q.dir, "ATCRA" + q.responde, "ATFCSH" + q.dir, "ATFCSD300000", "ATFCSM1"], function () {
+            var m = { nombre: q.nombre, direccion: q.dir, datos: [], codigos: [], leyoCodigos: false }
+            function listo() { hallados++; encontrado(m); seguir() }
+            this.pedirModulo("22F187", q.responde, function (pieza) {                 // número de pieza
+                if (pieza === null) {
+                    // Los que no conocen ese servicio pueden ser computadoras comunes de OBD
+                    if (!q.comun) { seguir(); return }
+                    this.pedirModulo("0100", q.responde, function (d) { if (d === null) seguir(); else listo() })
+                    return
+                }
+                if (aTexto(pieza)) m.datos.push("Pieza " + aTexto(pieza))
+                this.pedirModulo("22F197", q.responde, function (nombre) {            // nombre que se da el módulo
+                    if (nombre && aTexto(nombre)) m.datos.push(aTexto(nombre))
+                    this.pedirModulo("22F189", q.responde, function (programa) {      // versión del programa
+                        if (programa && aTexto(programa)) m.datos.push("Programa " + aTexto(programa))
+                        this.pedirModulo("19020D", q.responde, function (t) {         // códigos presentes, pendientes o guardados
+                            if (t && t.length) {
+                                m.leyoCodigos = true
+                                m.codigos = codigosUds(t).map(function (c) {
+                                    return { codigo: c.codigo, texto: describir(c.codigo) + " (" + c.estado + ", detalle " + c.detalle + ")" }
+                                })
+                            }
+                            listo()
+                        })
+                    })
                 })
-            }
-        }
-        hallados++
-        encontrado(m)
-    }
-    // Dejar todo como estaba para las lecturas comunes
-    var volver = ["ATFCSM0", "ATAR", "ATSH7DF", "ATST32"]
-    for (i = 0; i < volver.length; i++) yield volver[i]
-    return hallados
+            })
+        })
+    }, function () {
+        // Dejar todo como estaba para las lecturas comunes
+        this.mandarTodas(["ATFCSM0", "ATAR", "ATSH7DF", "ATST32"], function () { fin(hallados) })
+    })
 }

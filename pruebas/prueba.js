@@ -63,26 +63,27 @@ function nueva(op) { const e = Elm(op); e.s = new O.Sesion(e.enviar, {}); return
 
 ;(async () => {
     const e = nueva(), s = e.s
-    assert.strictEqual(await hacer(s, s.iniciar()), true)
+    assert.strictEqual(await hacer(s, s.iniciar), true)
     assert.strictEqual(s.vin, VIN); assert.strictEqual(s.version, "ELM327 v1.5"); assert.strictEqual(s.protocolo, 6)
 
-    const c = await hacer(s, s.leerCodigos())
+    const c = await hacer(s, s.leerCodigos)
     igual(c.map(m => [m.modulo, m.luz, m.guardados.map(x => x.codigo), m.pendientes.map(x => x.codigo)]),
         [["Motor", true, ["P0299", "P0480"], ["P0171", "P0301", "P1234"]], ["Caja automática", false, [], []]])
     assert(c[0].pendientes[2].texto.startsWith("Código propio"))
 
-    const pids = await hacer(s, s.datosDisponibles())
+    const pids = await hacer(s, s.datosDisponibles)
     assert.strictEqual(pids[0], "05"); assert(pids.includes("42"))
     const v = {}
-    await hacer(s, s.enVivo(pids, (p, t) => { v[p] = t; if (v["42"]) s.cortar = true }))
+    let leidos = 0                               // muchas, como si quedara abierto media hora
+    await hacer(s, fin => s.enVivo(pids, (p, t) => { v[p] = t; if (++leidos === 20000) s.cortar = true }, fin))
     igual([v["05"], v["0C"], v["0D"], v["42"]], ["95", "850", "0", "14,1"])
 
-    const inf = await hacer(s, s.leerInformacion()), de = n => inf.find(x => x.nombre === n).valor
+    const inf = await hacer(s, s.leerInformacion), de = n => inf.find(x => x.nombre === n).valor
     assert.strictEqual(de("Programa de motor"), "06J906027DM 1234"); assert.strictEqual(de("Batería"), "12,6 V")
     assert.strictEqual(de("Combustible"), "Nafta"); assert.strictEqual(de("Desde el último borrado de códigos"), "1000 km")
 
     const mods = []
-    assert.strictEqual(await hacer(s, s.buscarModulos(m => mods.push(m))), 4)
+    assert.strictEqual(await hacer(s, fin => s.buscarModulos(m => mods.push(m), fin)), 4)
     igual(mods.map(m => [m.direccion, m.nombre, m.leyoCodigos, m.codigos.map(x => x.codigo)]),
         [["7E0", "Motor", true, ["P0299", "P0480"]], ["7E1", "Caja automática", false, []],
          ["710", "Gateway", false, []], ["713", "ABS", true, []]])
@@ -91,13 +92,21 @@ function nueva(op) { const e = Elm(op); e.s = new O.Sesion(e.enviar, {}); return
     // Solo lectura: nada de borrar (04, 14), escribir (2E), reiniciar (11) ni rutinas (31)
     e.mandados.forEach(t => assert(/^(AT|01|03$|07$|0A$|09|22|1902)/.test(t), t))
 
+    assert(!/function\s*\*|yield /.test(fs.readFileSync(path.join(__dirname, "..", "Obd.js"), "utf8").replace(/\/\/.*/g, "")))
+
+    // Salir en medio de la búsqueda de módulos: corta y deja el adaptador como estaba
+    const x = nueva()
+    await hacer(x.s, x.s.iniciar)
+    await hacer(x.s, fin => x.s.buscarModulos(() => { x.s.cortar = true }, fin))
+    assert.strictEqual(x.sh, "7DF"); assert(!x.mandados.includes("ATSH7E1"))
+
     // Contacto apagado
     const n = nueva({ sinAuto: true })
-    assert.strictEqual(await hacer(n.s, n.s.iniciar()), false)
-    await hacer(n.s, n.s.leerInformacion())
+    assert.strictEqual(await hacer(n.s, n.s.iniciar), false)
+    await hacer(n.s, n.s.leerInformacion)
 
     // El adaptador se calla
-    const q = nueva({ mudo: "ATH1" }), espera = hacer(q.s, q.s.iniciar())
+    const q = nueva({ mudo: "ATH1" }), espera = hacer(q.s, q.s.iniciar)
     setTimeout(() => { q.s.espera.vence = 0; q.s.reloj() }, 50)
     await assert.rejects(espera, /dejó de contestar/)
 

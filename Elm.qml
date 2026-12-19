@@ -22,21 +22,32 @@ Item {
     property string estado: "Cargando..."
     property string motivo: ""           // por qué se cortó
     property string pagina: "inicio"     // inicio, codigos, vivo, modulos, informacion, registro
-    property string registro: ""
+    property var renglones: []           // el registro, los últimos 400 renglones
+    property string registro: ""         // lo mismo en un texto, armado solo para mostrarlo
     property var resultado: []           // filas {titulo, texto} de codigos, modulos e informacion
 
     Settings {
         id: cfg
         category: "nico_elm327"
         property string aparato: ""
+        // Para saber qué pasó si se cierra de golpe: la lectura en marcha y los últimos renglones
+        property string enMarcha: ""
+        property string ultimos: ""
     }
 
     Component.onCompleted: {
         if (typeof dispositivo !== "undefined") dispositivo.pantallaEncendida = true
         forceActiveFocus()
+        if (cfg.enMarcha !== "") {
+            renglones = ["La vez anterior se cerró durante: " + cfg.enMarcha].concat(cfg.ultimos.split("\n"), ["----------"])
+            cfg.enMarcha = ""
+        }
         Qt.callLater(cargarPlugin)
     }
-    Component.onDestruction: if (con) con.desconectar()
+    Component.onDestruction: {
+        cfg.enMarcha = ""
+        if (con) con.desconectar()
+    }
 
     // ---------- Plugin ----------
     function cargarPlugin() {
@@ -79,11 +90,17 @@ Item {
         estado = texto
         if (typeof accesibilidad !== "undefined") accesibilidad.anunciar(texto)
     }
-    function anotar(texto) { registro = (registro + texto + "\n").slice(-40000) }
+    function anotar(texto) {
+        renglones.push(texto)
+        if (renglones.length > 500) renglones.splice(0, 100)
+    }
+    function verRegistro() {
+        registro = renglones.join("\n")
+        pagina = "registro"
+    }
 
     function conectar(aparato) {
         aparatos.pararBusqueda()
-        registro = ""
         motivo = ""
         anotar("Aparato: " + aparato.texto)
         con.aparato = aparato.clave
@@ -106,7 +123,7 @@ Item {
                 app.con.desconectar()
             }
         })
-        tarea(sesion.iniciar(), function (hay) {
+        tarea("conexión", sesion.iniciar, function (hay) {
             cfg.aparato = con.aparato
             conectado = true
             hayAuto = hay
@@ -118,6 +135,7 @@ Item {
         conectado = false
         hayAuto = false
         ocupada = false
+        cfg.enMarcha = ""
         if (pagina !== "registro") pagina = "inicio"
         avisar(motivo !== "" ? motivo : error !== "" ? error : "Desconectado")
         motivo = ""
@@ -126,12 +144,15 @@ Item {
         avisar(hayAuto ? "Conectado al auto"
                        : "El adaptador funciona, pero el auto no contesta. Revisá que esté puesto el contacto.")
     }
-    function tarea(generador, terminada) {
+    function tarea(nombre, lectura, terminada) {
         const s = sesion
         ocupada = true
-        const ok = s.correr(generador, function (r) {
+        cfg.ultimos = ""
+        cfg.enMarcha = nombre
+        const ok = s.correr(lectura, function (r) {
             if (app.sesion !== s) return
             app.ocupada = false
+            cfg.enMarcha = ""
             terminada(r)
         })
         if (!ok) avisar("Esperá a que termine la lectura")
@@ -142,15 +163,21 @@ Item {
         running: app.sesion !== null
         onTriggered: app.sesion.reloj()
     }
+    Timer {
+        interval: 1000
+        repeat: true
+        running: app.ocupada
+        onTriggered: cfg.ultimos = app.renglones.slice(-40).join("\n")
+    }
 
     // ---------- Lecturas ----------
     function buscarAuto() {
-        tarea(sesion.buscarAuto(), function (hay) { hayAuto = hay; avisarAuto() })
+        tarea("búsqueda del auto", sesion.buscarAuto, function (hay) { hayAuto = hay; avisarAuto() })
     }
     function verCodigos() {
         pagina = "codigos"
         resultado = []
-        tarea(sesion.leerCodigos(), function (modulos) {
+        tarea("códigos de falla", sesion.leerCodigos, function (modulos) {
             const tipos = [["guardados", "Guardado"], ["pendientes", "Pendiente"], ["permanentes", "Permanente"]]
             let filas = [], total = 0
             modulos.forEach(function (m) {
@@ -172,7 +199,7 @@ Item {
         pagina = "vivo"
         datos.clear()
         estado = "Viendo qué datos ofrece el auto..."
-        tarea(sesion.datosDisponibles(), function (pids) {
+        tarea("datos disponibles", sesion.datosDisponibles, function (pids) {
             if (pagina !== "vivo") return
             if (pids.length === 0) { avisar("El auto no contestó"); return }
             let fila = {}
@@ -181,20 +208,21 @@ Item {
                 datos.append({ nombre: Obd.DATOS[p].nombre, unidad: Obd.DATOS[p].unidad, valor: "..." })
             })
             avisar("Datos en vivo: " + pids.length)
-            tarea(sesion.enVivo(pids, function (p, texto) { datos.setProperty(fila[p], "valor", texto) }),
-                  function (bien) { if (!bien) avisar("El auto dejó de contestar. Revisá el contacto.") })
+            tarea("datos en vivo", function (fin) {
+                this.enVivo(pids, function (p, texto) { datos.setProperty(fila[p], "valor", texto) }, fin)
+            }, function (bien) { if (!bien) avisar("El auto dejó de contestar. Revisá el contacto.") })
         })
     }
     function verModulos() {
         pagina = "modulos"
         resultado = []
-        tarea(sesion.buscarModulos(function (m) {
+        tarea("módulos", function (fin) { this.buscarModulos(function (m) {
             const codigos = !m.leyoCodigos ? "No entrega sus códigos por este medio"
                           : m.codigos.length === 0 ? "Sin códigos" : "Códigos: " + m.codigos.length
             let filas = [{ titulo: m.nombre + " (" + m.direccion + ")", texto: m.datos.concat([codigos]).join("\n") }]
             m.codigos.forEach(function (c) { filas.push({ titulo: c.codigo, texto: c.texto }) })
             resultado = resultado.concat(filas)
-        }), function (n) {
+        }, fin) }, function (n) {
             if (pagina === "modulos")
                 avisar(n < 0 ? "Esta búsqueda es solo para autos con CAN de 11 bits" : "Módulos que contestaron: " + n)
             else avisarAuto()
@@ -203,7 +231,7 @@ Item {
     function verInformacion() {
         pagina = "informacion"
         resultado = []
-        tarea(sesion.leerInformacion(), function (r) {
+        tarea("información", sesion.leerInformacion, function (r) {
             resultado = r.map(function (x) { return { titulo: x.nombre, texto: x.valor } })
             if (pagina === "informacion") avisar("Información del auto")
             else avisarAuto()
@@ -399,10 +427,10 @@ Item {
                         onTocado: app.verInformacion()
                     }
                     Boton {
-                        visible: app.registro !== ""
+                        visible: app.listo
                         width: menu.ancho
                         texto: "Registro"
-                        onTocado: app.pagina = "registro"
+                        onTocado: app.verRegistro()
                     }
                     Boton {
                         visible: app.conectado

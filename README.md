@@ -29,7 +29,7 @@ maneja el Bluetooth.
 | **Datos en vivo** | Temperatura, vueltas, velocidad, presión, mezcla, tensión y los demás que ofrezca el auto (hasta 39). |
 | **Módulos** | Busca las computadoras del auto y lee su número de pieza, programa y códigos. Usarla con el auto detenido. |
 | **Información** | Número de chasis, programa del motor, combustible, batería, protocolo y adaptador. |
-| **Registro** | Todo lo que se habló con el adaptador. Con **Copiar** se puede pegar en un mensaje para revisar un problema. |
+| **Registro** | Todo lo que se habló con el adaptador. Con **Copiar** se puede pegar en un mensaje para revisar un problema. Si la app se cerró de golpe, al volver a abrirla están los últimos renglones. |
 
 ## Límites
 
