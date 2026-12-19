@@ -210,6 +210,8 @@ var DATOS = {
     "2C": dato("EGR pedida", "%", 1, porc),
     "2E": dato("Purga de vapores", "%", 1, porc),
     "62": dato("Par del motor", "%", 1, function (a) { return a - 125 }),
+    "70": dato("Presión del turbo, sensor", "kPa", 5, function (a, b, c, d, e) { return dos(d, e) / 32 }),
+    "87": dato("Presión en el múltiple, sensor", "kPa", 3, function (a, b, c) { return dos(b, c) / 32 }),
     "03": dato("Control de mezcla", "", 1, function (a) {
         return { 0: "apagado", 1: "abierto, frío", 2: "cerrado", 4: "abierto, por carga", 8: "abierto, por falla", 16: "cerrado, con falla" }[a] || hex(a, 2)
     }),
@@ -237,13 +239,43 @@ var DATOS = {
     "31": dato("Recorrido desde el último borrado", "km", 2, dos)
 }
 // En el orden en que se muestran
-var ORDEN = ["05", "0C", "0D", "5C", "42", "0B", "0F", "46", "04", "43", "10", "11", "45", "47", "48", "4C", "49", "4A", "4B", "5A", "06", "07", "08",
+var ORDEN = ["05", "0C", "0D", "5C", "42", "0B", "87", "70", "0F", "46", "04", "43", "10", "11", "45", "47", "48", "4C", "49", "4A", "4B", "5A", "06", "07", "08",
              "09", "44", "24", "34", "25", "35", "14", "15", "16", "55", "56", "03", "0E", "0A", "23", "59", "33", "3C", "3D", "3E", "2F", "52", "5E", "2C", "2E", "32", "61", "62", "63",
              "1F", "01", "21", "4D", "31", "4E", "30"]
 // Los que no son mediciones: listas de datos disponibles, sensores instalados, controles hechos y norma
 var OMITIR = ["00", "20", "40", "60", "80", "02", "13", "1C", "1D", "41", "4F", "50", "51"]
 function datoDe(pid) { return DATOS[pid] || { nombre: "Dato " + pid + " (sin traducir)", unidad: "", bytes: 1, f: null, dec: 0 } }
-var RAPIDOS = ["05", "0C", "0D"]
+var RAPIDOS = ["05", "0C", "0D", "0B", "43", "34"]
+// Algunas computadoras contestan datos que no ponen en su lista: estos se prueban igual
+var PROBAR = ["0B", "87", "70", "33", "24", "34", "44", "5C", "23", "59", "0A", "5E", "61", "62", "63"]
+
+// Lo que no viene del auto sino de una cuenta. usa: los datos que necesita. f recibe sus valores en ese orden.
+// Se toma el primero de cada id que se pueda calcular
+var CALCULADOS = [
+    { id: "AFR", nombre: "AFR medido (aire y combustible)", unidad: "a 1", dec: 1, usa: ["34"], f: afr },
+    { id: "AFR", nombre: "AFR medido (aire y combustible)", unidad: "a 1", dec: 1, usa: ["24"], f: afr },
+    { id: "AFRP", nombre: "AFR pedido", unidad: "a 1", dec: 1, usa: ["44"], f: afr },
+    { id: "TURBO", nombre: "Presión del turbo", unidad: "bar", dec: 2, usa: ["0B", "33"], f: function (p, atm) { return (p - atm) / 100 } },
+    { id: "TURBO", nombre: "Presión del turbo", unidad: "bar", dec: 2, usa: ["0B"], f: function (p) { return (p - 101) / 100 } },
+    { id: "PADM", nombre: "Presión de admisión (estimada)", unidad: "kPa", dec: 0, sin: "0B", usa: ["43", "0F"], f: admision },
+    { id: "TURBO", nombre: "Presión del turbo (estimada)", unidad: "bar", dec: 2, usa: ["43", "0F", "33"],
+      f: function (c, t, atm) { return (admision(c, t) - atm) / 100 } },
+    { id: "TURBO", nombre: "Presión del turbo (estimada)", unidad: "bar", dec: 2, usa: ["43", "0F"],
+      f: function (c, t) { return (admision(c, t) - 101) / 100 } }
+]
+function afr(l) { return l * 14.7 }                    // nafta
+// La carga absoluta es el aire que entra por carrera comparado con un cilindro lleno a 25 °C y 1 atmósfera. Con la
+// temperatura del aire y un llenado típico del 85 % da la presión en el múltiple. Es aproximada
+function admision(carga, temperatura) { return 101.3 * carga / 100 * (temperatura + 273) / 298 / 0.85 }
+function calculadosDe(pids) {
+    var vistos = {}
+    return CALCULADOS.filter(function (c) {
+        if (vistos[c.id] || (c.sin && pids.indexOf(c.sin) >= 0)
+            || !c.usa.every(function (p) { return pids.indexOf(p) >= 0 })) return false
+        vistos[c.id] = true
+        return true
+    })
+}
 
 function numero(n, decimales) { return n.toFixed(decimales).replace(/^-(0(\.0+)?)$/, "$1").replace(".", ",") }
 function aHex(d) { return d.map(function (b) { return hex(b, 2) }).join(" ") }
@@ -251,7 +283,7 @@ function valor(pid, d) {
     var p = datoDe(pid)
     if (d.length < p.bytes) return null
     if (!p.f) return aHex(d)
-    var v = p.f(d[0], d[1])
+    var v = p.f.apply(null, d)
     return typeof v === "string" ? v : numero(v, p.dec)
 }
 
@@ -454,8 +486,20 @@ Sesion.prototype.datosDisponibles = function (fin) {
                     }
             })
             if (sigue && base < 0x60) leer.call(this, base + 0x20)
-            else fin(ORDEN.filter(function (p) { return hay[p] })
-                          .concat(Object.keys(hay).filter(function (p) { return !DATOS[p] && OMITIR.indexOf(p) < 0 }).sort()))
+            else probar.call(this)
+        })
+    }
+    function probar() {
+        if (!Object.keys(hay).length) { fin([]); return }
+        this.deAUno(PROBAR.filter(function (p) { return !hay[p] }), function (p, seguir) {
+            if (this.cortar) { seguir(); return }
+            this.pedir("01" + p, function (r) {
+                if (r.length && valor(p, r[0].datos) !== null) hay[p] = true
+                seguir()
+            })
+        }, function () {
+            fin(ORDEN.filter(function (p) { return hay[p] })
+                .concat(Object.keys(hay).filter(function (p) { return !DATOS[p] && OMITIR.indexOf(p) < 0 }).sort()))
         })
     }
     leer.call(this, 0)
@@ -467,6 +511,13 @@ Sesion.prototype.enVivo = function (pids, llego, fin) {
     var lentos = pids.filter(function (p) { return RAPIDOS.indexOf(p) < 0 })
     var porVuelta = rapidos.length + Math.min(3, lentos.length)
     var i = 0, l = 0, sinNada = 0
+    var cuentas = calculadosDe(pids), numeros = {}
+    function calcular(pid) {
+        cuentas.forEach(function (c) {
+            if (c.usa.indexOf(pid) < 0 || !c.usa.every(function (p) { return numeros[p] !== undefined })) return
+            llego(c.id, numero(c.f.apply(null, c.usa.map(function (p) { return numeros[p] })), c.dec))
+        })
+    }
     function otro() {
         if (this.cortar || !pids.length) { fin(true); return }
         if (sinNada >= 12) { fin(false); return }               // se apagó el contacto
@@ -476,6 +527,10 @@ Sesion.prototype.enVivo = function (pids, llego, fin) {
             var v = r.length ? valor(pid, r[0].datos) : null
             sinNada = v === null ? sinNada + 1 : 0
             llego(pid, v === null ? "sin dato" : v)
+            if (v !== null && DATOS[pid]) {
+                numeros[pid] = DATOS[pid].f.apply(null, r[0].datos)
+                calcular(pid)
+            }
             otro.call(this)
         })
     }

@@ -226,11 +226,13 @@ Item {
             if (pagina !== "vivo") return
             if (pids.length === 0) { avisar("El auto no contestó"); return }
             let fila = {}
-            pids.forEach(function (p, i) {
-                fila[p] = i
-                datos.append({ nombre: Obd.datoDe(p).nombre, unidad: Obd.datoDe(p).unidad, valor: "..." })
-            })
-            avisar("Datos en vivo: " + pids.length)
+            function agregar(p, d) {
+                fila[p] = datos.count
+                datos.append({ nombre: d.nombre, unidad: d.unidad, valor: "..." })
+            }
+            Obd.calculadosDe(pids).forEach(function (c) { agregar(c.id, c) })
+            pids.forEach(function (p) { agregar(p, Obd.datoDe(p)) })
+            avisar("Datos en vivo: " + datos.count)
             tarea("datos en vivo", function (fin) {
                 this.enVivo(pids, function (p, texto) { datos.setProperty(fila[p], "valor", texto) }, fin)
             }, function (bien) { if (!bien) avisar("El auto dejó de contestar. Revisá el contacto.") })

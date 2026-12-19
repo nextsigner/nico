@@ -16,11 +16,13 @@ function tramas(id, hex) {                       // ISO-TP
 const asc = s => Buffer.from(s).toString("hex").toUpperCase()
 const VIN = "3VWZZZ16ZDM000000"
 const comunes = {
-    "0100": [["7E8", "4100BE3FA813"], ["7E9", "410080000001"]], "0120": [["7E8", "412080020001"]],
-    "0140": [["7E8", "41404000000" + "0"]],
+    "0100": [["7E8", "4100BE1FA813"], ["7E9", "410080000001"]], "0120": [["7E8", "412080020001"]],
+    "0140": [["7E8", "414070000000"]],
     "0101": [["7E8", "410182076504"], ["7E9", "410100000000"]],
     "03": [["7E8", "430202990480"], ["7E9", "4300"]], "07": [["7E8", "47040171030112341234"], ["7E9", "4700"]],
     "0A": [["7E8", "4A00"]], "0105": [["7E8", "410587"]], "010C": [["7E8", "410C0D48"]], "010D": [["7E8", "410D00"]],
+    "0143": [["7E8", "41430050"]], "010F": [["7E8", "410F6A"]], "0144": [["7E8", "41448000"]],
+    "0133": [["7E8", "413365"]], "0134": [["7E8", "4134800080" + "00"]],
     "0142": [["7E8", "41423714"]], "0902": [["7E8", "490201" + asc(VIN)]],
     "090A": [["7E8", "490A01" + asc("ECM-EngineControl").padEnd(40, "0")]],
     "0904": [["7E8", "490401" + asc("06J906027DM 1234")]], "0151": [["7E8", "415101"]],
@@ -131,6 +133,10 @@ function nueva(op) { const e = Elm(op); e.s = new O.Sesion(e.enviar, {}); return
     const v = {}
     let leidos = 0                               // muchas, como si quedara abierto media hora
     await hacer(s, fin => s.enVivo(pids, (p, t) => { v[p] = t; if (++leidos === 20000) s.cortar = true }, fin))
+    assert(pids.includes("33") && pids.includes("34") && !pids.includes("0B"))
+    igual([v.AFR, v.AFRP, v.PADM, v.TURBO], ["14,7", "14,7", "43", "-0,58"])
+    const con = O.calculadosDe(["0B", "33", "43", "0F"]); igual(con.map(c => c.id), ["TURBO"])
+    assert.strictEqual(con[0].f(180, 100), 0.8)
     igual([v["05"], v["0C"], v["0D"], v["42"]], ["95", "850", "0", "14,1"])
 
     const inf = await hacer(s, s.leerInformacion), de = n => inf.find(x => x.nombre === n).valor
