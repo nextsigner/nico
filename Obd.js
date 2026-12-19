@@ -659,6 +659,18 @@ Sesion.prototype.verDatos = function (q, numeros, llego, fin) {
     }
     this.apuntar(q, otro)
 }
+// Lo que ya se sabe, por número de pieza: {dato: [nombre, función de los bytes a texto, opcional]}.
+// Los nombres que se escriben en la app se guardan en el teléfono; los confirmados se pasan acá.
+var CONOCIDOS = {
+    "5C6920872": {
+        "2216": ["Hora", function (d) { return d[0] + ":" + ("0" + d[1]).slice(-2) }]
+    }
+}
+function nombreDato(pieza, n) { var c = (CONOCIDOS[pieza] || {})[n]; return c ? c[0] : "" }
+function mostrarDato(pieza, n, d) {
+    var c = (CONOCIDOS[pieza] || {})[n]
+    return c && c[1] ? c[1](d) : mostrarBytes(d)
+}
 function mostrarBytes(d) {
     var t = aTexto(d)
     if (d.length >= 4 && t.length >= d.length - 1) return t

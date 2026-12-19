@@ -159,6 +159,7 @@ function nueva(op) { const e = Elm(op); e.s = new O.Sesion(e.enviar, {}); return
     assert.strictEqual(await hacer(s, fin => s.verDatos(abs, Object.keys(hay), () => { if (++vueltas === 50) s.cortar = true }, fin)), true)
     assert.strictEqual(await hacer(s, fin => s.buscarDatos({ dir: "7E2", responde: "7EA" }, 0, () => {}, () => {}, fin)), -1)
     igual([O.mostrarBytes([1, 2]), O.mostrarBytes([0x5B]), O.mostrarBytes([75, 79, 77, 66])], ["01 02 = 258", "5B = 91", "KOMB"])
+    igual([O.nombreDato("5C6920872", "2216"), O.mostrarDato("5C6920872", "2216", [18, 5]), O.mostrarDato("X", "2216", [18, 5])], ["Hora", "18:05", "12 05 = 4613"])
     const todos = new Set(); for (let i = 0; i < 65536; i++) todos.add(O.numeroDato(i)); assert.strictEqual(todos.size, 65536)
 
     // Bloques de medición por TP 2.0, también con tramas repetidas y sin ATV1. noPara: el ELM327 escucha sin parar hasta que lo interrumpen

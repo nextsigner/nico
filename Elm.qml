@@ -35,7 +35,8 @@ Item {
     property int bloque: 1
     property bool buscando: false        // en datos: buscando números nuevos o leyendo los encontrados
     property bool cambiar: false         // pasar de una cosa a la otra cuando termine la lectura en marcha
-    property bool soloCambian: false
+    property int mostrar: 0              // en datos: 0 todos, 1 los que cambian, 2 los que tienen nombre
+    property string nombrando: ""        // dato al que se le está poniendo nombre
     property int pasoDatos: 0
     property var filaDato: ({})          // número de dato -> fila en valores
 
@@ -46,6 +47,7 @@ Item {
         // Para saber qué pasó si se cierra de golpe: la lectura en marcha y los últimos renglones
         property string enMarcha: ""
         property string ultimos: ""
+        property string nombres: "{}"        // por número de pieza: {dato: nombre puesto a mano}
         property string datosModulos: "{}"   // por número de pieza: {paso, n: [datos encontrados]}
     }
 
@@ -156,6 +158,7 @@ Item {
         hayAuto = false
         ocupada = false
         cfg.enMarcha = ""
+        if (nombrando !== "") cerrarNombre()
         if (pagina !== "registro") pagina = "inicio"
         avisar(motivo !== "" ? motivo : error !== "" ? error : "Desconectado")
         motivo = ""
@@ -351,18 +354,43 @@ Item {
     function verDatos() {
         const g = leerGuardados()[modulo.pieza] || { paso: 0, n: [] }
         pagina = "datos"
-        soloCambian = false
+        mostrar = 0
+        nombrando = ""
         pasoDatos = g.paso
         filaDato = {}
         valores.clear()
         g.n.forEach(function (n) { ponerDato(n, "...") })
         leerDatos(g.n.length === 0)
     }
+    function leerNombres() {
+        try { return JSON.parse(cfg.nombres) } catch (e) { return {} }
+    }
+    function nombreDe(n) { return (leerNombres()[modulo.pieza] || {})[n] || Obd.nombreDato(modulo.pieza, n) }
+    function nombrar(n) {
+        nombrando = n
+        entradaNombre.text = nombreDe(n)
+        entradaNombre.forceActiveFocus()
+    }
+    function guardarNombre() {
+        let g = leerNombres()
+        const n = nombrando, t = entradaNombre.text.trim()
+        if (!g[modulo.pieza]) g[modulo.pieza] = {}
+        if (t === "") delete g[modulo.pieza][n]
+        else g[modulo.pieza][n] = t
+        cfg.nombres = JSON.stringify(g)
+        valores.setProperty(filaDato[n], "nombre", nombreDe(n))
+        cerrarNombre()
+    }
+    function cerrarNombre() {
+        nombrando = ""
+        Qt.inputMethod.hide()
+        app.forceActiveFocus()
+    }
     function ponerDato(n, texto) {
         const i = filaDato[n]
         if (i === undefined) {
             filaDato[n] = valores.count
-            valores.append({ numero: n, texto: texto, cambio: false })
+            valores.append({ numero: n, texto: texto, cambio: false, nombre: nombreDe(n) })
             return
         }
         const antes = valores.get(i).texto
@@ -377,8 +405,8 @@ Item {
         cambiar = false
         estado = m.nombre + ": datos " + valores.count
         tarea((buscar ? "buscar datos de " : "datos de ") + m.nombre, function (fin) {
-            if (buscar) this.buscarDatos(q, app.pasoDatos, function (n, d) { app.ponerDato(n, Obd.mostrarBytes(d)) }, app.avanzar, fin)
-            else this.verDatos(q, Object.keys(app.filaDato), function (n, d) { app.ponerDato(n, Obd.mostrarBytes(d)) }, fin)
+            if (buscar) this.buscarDatos(q, app.pasoDatos, function (n, d) { app.ponerDato(n, Obd.mostrarDato(m.pieza, n, d)) }, app.avanzar, fin)
+            else this.verDatos(q, Object.keys(app.filaDato), function (n, d) { app.ponerDato(n, Obd.mostrarDato(m.pieza, n, d)) }, fin)
         }, function (r) {
             const mudo = r === -1 || r === false
             guardarDatos()
@@ -401,6 +429,7 @@ Item {
     }
 
     function volver() {
+        if (nombrando !== "") { cerrarNombre(); return true }
         if (pagina === "inicio") return false
         if (sesion) sesion.cortar = true
         pendiente = null
@@ -414,7 +443,7 @@ Item {
         const m = pagina === "bloques" ? bloques : valores
         for (let i = 0; i < m.count; i++) {
             const f = m.get(i)
-            lineas.push((f.titulo || f.numero) + ": " + f.texto.replace(/\n/g, ", ") + (f.cambio ? " (cambió)" : ""))
+            lineas.push((f.titulo || f.numero) + (f.nombre ? " [" + f.nombre + "]" : "") + ": " + f.texto.replace(/\n/g, ", ") + (f.cambio ? " (cambió)" : ""))
         }
         const texto = pagina === "registro" ? registro
                     : pagina === "bloques" || pagina === "datos" ? modulo.nombre + " " + modulo.pieza + "\n" + lineas.join("\n")
@@ -810,8 +839,8 @@ Item {
                     }
                     Boton {
                         width: (parent.width - parent.spacing) / 2
-                        texto: app.soloCambian ? "Ver todos" : "Solo los que cambian"
-                        onTocado: app.soloCambian = !app.soloCambian
+                        texto: ["Viendo: todos", "Viendo: los que cambian", "Viendo: con nombre"][app.mostrar]
+                        onTocado: app.mostrar = (app.mostrar + 1) % 3
                     }
                 }
                 ListView {
@@ -824,7 +853,8 @@ Item {
                         required property string numero
                         required property string texto
                         required property bool cambio
-                        readonly property bool mostrar: cambio || !app.soloCambian
+                        required property string nombre
+                        readonly property bool mostrar: app.mostrar === 0 || (app.mostrar === 1 ? cambio : nombre !== "")
                         width: ListView.view.width
                         height: mostrar ? textoValor.height + app.fs * 0.8 : 0
                         visible: mostrar
@@ -841,9 +871,55 @@ Item {
                                 y: app.fs * 0.3
                                 width: parent.width - app.fs * 0.8
                                 color: filaValor.cambio ? "black" : "white"
-                                text: filaValor.numero + ": " + filaValor.texto
+                                text: (filaValor.nombre !== "" ? filaValor.nombre + " (" + filaValor.numero + "): " : filaValor.numero + ": ") + filaValor.texto
+                                Accessible.role: Accessible.Button
+                                Accessible.description: "Ponerle nombre"
+                                Accessible.onPressAction: app.nombrar(filaValor.numero)
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: app.nombrar(filaValor.numero)
                             }
                         }
+                    }
+                }
+            }
+
+            // Ponerle nombre a un dato. Va arriba para que no lo tape el teclado
+            Rectangle {
+                visible: app.nombrando !== ""
+                anchors.fill: parent
+                color: "black"
+                MouseArea { anchors.fill: parent }
+                Column {
+                    width: parent.width
+                    spacing: app.fs * 0.5
+                    Texto { text: "¿Qué es el dato " + app.nombrando + "?" }
+                    Rectangle {
+                        width: parent.width
+                        height: app.fs * 2.6
+                        color: "black"
+                        border.color: "white"
+                        border.width: 2
+                        TextInput {
+                            id: entradaNombre
+                            anchors.fill: parent
+                            anchors.margins: app.fs * 0.5
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: "white"
+                            font.pixelSize: app.fs
+                            font.bold: true
+                            clip: true
+                            onAccepted: app.guardarNombre()
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: "Nombre del dato"
+                        }
+                    }
+                    Row {
+                        width: parent.width
+                        spacing: app.fs * 0.4
+                        Boton { width: (parent.width - parent.spacing) / 2; texto: "Guardar"; onTocado: app.guardarNombre() }
+                        Boton { width: (parent.width - parent.spacing) / 2; texto: "Cancelar"; onTocado: app.cerrarNombre() }
                     }
                 }
             }

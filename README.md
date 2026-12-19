@@ -46,6 +46,7 @@ maneja el Bluetooth.
   tiene cada dato, así que la app los busca: prueba los 65.536 y guarda los que existen. Se puede cortar cuando se
   quiera y seguir otro día. Con **Ver en vivo** los lee una y otra vez, y los que cambian quedan resaltados: moviendo
   algo (una ventana, la temperatura del aire, el volante) se descubre cuál es. Con el airbag no se hace.
+  Tocando un dato se le pone nombre. Con **Copiar** salen todos, con sus nombres.
 - **Módulos anteriores** (motor, y en general ABS, caja y gateway): bloques de medición por TP 2.0. El ELM327 no conoce
   ese protocolo y la app lo arma trama por trama, así que depende de qué tan rápido sea el adaptador.
 
