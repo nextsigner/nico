@@ -312,7 +312,7 @@ Sesion.prototype.correr = function (tarea, listo) {
 // op: { quiere: expresión que tiene que cumplir la respuesta, opcional: si no contesta se sigue, ms }
 Sesion.prototype.mandar = function (texto, sigue, op) {
     op = op || {}
-    this.espera = { sigue: sigue, quiere: op.quiere || null, opcional: !!op.opcional, vence: Date.now() + (op.ms || 10000) }
+    this.espera = { sigue: sigue, quiere: op.quiere || null, opcional: !!op.opcional, vence: Date.now() + (op.ms || 10000), interrumpida: false }
     this.avisar("registro", "> " + texto)
     if (!this.enviar(texto + "\r")) this.caer("No se pudo enviar al adaptador")
 }
@@ -338,7 +338,13 @@ Sesion.prototype.llego = function (texto) {
 Sesion.prototype.reloj = function () {
     if (!this.espera || Date.now() < this.espera.vence) return
     if (this.espera.opcional) this.contestar("")
-    else this.caer("El adaptador dejó de contestar")
+    else if (!this.espera.interrumpida) {
+        // Puede estar escuchando sin parar: cualquier tecla lo interrumpe y contesta STOPPED
+        this.espera.interrumpida = true
+        this.espera.vence = Date.now() + 4000
+        this.avisar("registro", "(tarda demasiado, se interrumpe)")
+        if (!this.enviar("\r")) this.caer("No se pudo enviar al adaptador")
+    } else this.caer("El adaptador dejó de contestar")
 }
 
 // paso(elemento, seguir) para cada elemento, uno después del otro
@@ -533,8 +539,7 @@ Sesion.prototype.buscarModulos = function (encontrado, fin) {
     var lista = [], n = 0, hallados = 0
     for (var i = 0; i < 8; i++)
         lista.push({ dir: hex(0x7E0 + i, 3), responde: hex(0x7E8 + i, 3), nombre: nombreModulo(hex(0x7E8 + i, 3)), comun: true, numero: "" })
-    var vw = this.vin === "" || esVw(this.vin), vistos = {}
-    if (vw)
+    if (this.vin === "" || esVw(this.vin))
         MODULOS_VW.forEach(function (m) {
             lista.push({ dir: m[0], responde: hex(parseInt(m[0], 16) + 0x6A, 3), nombre: m[2], comun: false, numero: m[1] })
         })
@@ -552,7 +557,7 @@ Sesion.prototype.buscarModulos = function (encontrado, fin) {
                     this.pedirModulo("0100", q.responde, function (d) { if (d === null) seguir(); else listo() })
                     return
                 }
-                vistos[q.numero] = true
+                m.numero = q.numero
                 m.pieza = aTexto(pieza) || q.dir
                 if (aTexto(pieza)) m.datos.push("Pieza " + aTexto(pieza))
                 this.pedirModulo("22F197", q.responde, function (nombre) {            // nombre que se da el módulo
@@ -573,18 +578,23 @@ Sesion.prototype.buscarModulos = function (encontrado, fin) {
             })
         })
     }, function () {
-        if (!vw || this.cortar) { this.restaurar(function () { fin(hallados) }); return }
-        // Los que no contestaron pueden hablar TP 2.0: el gateway sabe cuáles están instalados
-        this.avisar("estado", "Preguntando al gateway...")
-        this.leerInstalados(function (instalados) {
-            (instalados || []).forEach(function (x) {
-                if (vistos[x.numero]) return
-                hallados++
-                encontrado({ nombre: NUMEROS_VW[x.numero] || "Módulo " + x.numero, direccion: "TP 2.0, " + x.numero, tp: x.tp,
-                             pieza: "", datos: [], codigos: [], leyoCodigos: false })
-            })
-            this.restaurar(function () { fin(hallados) })
+        this.restaurar(function () { fin(hallados) })
+    })
+}
+// Los que no contestaron pueden hablar TP 2.0: el gateway sabe cuáles están instalados.
+// vistos: {número de VCDS: true}. Da cuántos hay, o -1 si el gateway no contestó
+Sesion.prototype.buscarAnteriores = function (vistos, encontrado, fin) {
+    var hallados = -1
+    this.avisar("estado", "Preguntando al gateway...")
+    this.leerInstalados(function (instalados) {
+        if (instalados) hallados = 0
+        ;(instalados || []).forEach(function (x) {
+            if (vistos[x.numero]) return
+            hallados++
+            encontrado({ nombre: NUMEROS_VW[x.numero] || "Módulo " + x.numero, direccion: "TP 2.0, " + x.numero, tp: x.tp,
+                         numero: x.numero, pieza: "", datos: [], codigos: [], leyoCodigos: false })
         })
+        this.restaurar(function () { fin(hallados) })
     })
 }
 // Que lo que se mande vaya a un módulo y solo se escuche a ese. Espera hasta 0,4 segundos.
@@ -674,24 +684,32 @@ function tramas(texto, id) {
 }
 // Tramas sueltas de largo variable a 500 kbps. Se escucha solo de 200 a 3FF
 Sesion.prototype.tpPreparar = function (sigue) {
-    this.mandar("ATPBC001", function (t) {
-        var modo = /OK/.test(t) ? ["ATSPB"] : ["ATSP6", "ATV1"]
-        this.mandarTodas(modo.concat(["ATCAF0", "ATAT0", "ATCF200", "ATCM600"]), sigue)
+    this.mandar("ATV1", function (t) {
+        // Los adaptadores sin ATV1 necesitan un protocolo armado a mano
+        this.mandarTodas(/OK/.test(t) ? ["ATSP6"] : ["ATPBC001", "ATSPB"], function () {
+            this.mandarTodas(["ATCAF0", "ATAT0"], sigue)
+        })
     })
 }
+Sesion.prototype.mandarTp = function (trama, sigue) { this.mandar(trama, sigue, { ms: 2500 }) }
 Sesion.prototype.tpAbrir = function (tp, sigue, intento) {
     this.tp = null
-    this.mandarTodas(["ATST19", "ATSH200"], function () {
-        this.mandar(tp + "C00010000301", function (t) {
-            var r = tramas(t, hex(0x200 + parseInt(tp, 16), 3)).filter(function (b) { return b.length >= 7 && b[1] === 0xD0 })[0]
+    var responde = hex(0x200 + parseInt(tp, 16), 3)
+    // La segunda vez se escucha solo lo justo: es más lento, pero no molesta el resto del tráfico
+    var filtro = intento ? ["ATCRA" + responde] : ["ATCF200", "ATCM600"]
+    this.mandarTodas(filtro.concat(["ATST19", "ATSH200"]), function () {
+        this.mandarTp(tp + "C00010000301", function (t) {
+            var r = tramas(t, responde).filter(function (b) { return b.length >= 7 && b[1] === 0xD0 })[0]
             if (!r) {
                 if (intento) sigue.call(this, false)
                 else this.tpAbrir(tp, sigue, true)
                 return
             }
             this.tp = { escucha: hex((r[3] & 15) * 256 + r[2], 3), envio: 0, llega: 0 }
-            this.mandar("ATSH" + hex((r[5] & 15) * 256 + r[4], 3), function () {
-                this.mandar("A0" + TIEMPOS, function (a) {
+            var cambio = ["ATSH" + hex((r[5] & 15) * 256 + r[4], 3)]
+            if (intento) cambio.push("ATCRA" + this.tp.escucha)
+            this.mandarTodas(cambio, function () {
+                this.mandarTp("A0" + TIEMPOS, function (a) {
                     var listo = tramas(a, this.tp.escucha).some(function (b) { return b[0] === 0xA1 })
                     if (!listo && !intento) { this.tpAbrir(tp, sigue, true); return }
                     if (!listo) { this.tp = null; sigue.call(this, false); return }
@@ -734,18 +752,18 @@ Sesion.prototype.tpPedir = function (pedido, sigue) {
             }
         })
         if (cerrado || ++vueltas > 40) { perdido.call(this); return }
-        if (confirmar) this.mandar(hex(0xB0 | tp.llega, 2), recibir)
-        else if (pregunta) this.mandar("A1" + TIEMPOS, recibir)
+        if (confirmar) this.mandarTp(hex(0xB0 | tp.llega, 2), recibir)
+        else if (pregunta) this.mandarTp("A1" + TIEMPOS, recibir)
         else if (completo !== null) sigue.call(this, completo)
-        else if (!confirmado) { if (vueltas > 3) perdido.call(this); else this.mandar(trama, recibir) }
-        else this.mandar("A3", recibir)                     // todavía no contestó: escuchar un poco más
+        else if (!confirmado) { if (vueltas > 3) perdido.call(this); else this.mandarTp(trama, recibir) }
+        else this.mandarTp("A3", recibir)                     // todavía no contestó: escuchar un poco más
     }
-    this.mandar(trama, recibir)
+    this.mandarTp(trama, recibir)
 }
 Sesion.prototype.tpCerrar = function (sigue) {
     if (!this.tp) { sigue.call(this); return }
     this.tp = null
-    this.mandar("A8", sigue)
+    this.mandarTp("A8", sigue)
 }
 
 // [{numero: de VCDS, tp: dirección}], o null si el gateway no contestó

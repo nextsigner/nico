@@ -27,6 +27,9 @@ Item {
     property string registro: ""         // lo mismo en un texto, armado solo para mostrarlo
     property var resultado: []           // filas {titulo, texto} de codigos, modulos e informacion
     property bool vw: false
+    property string vin: ""
+    property var modulos: []             // los encontrados: no hace falta buscarlos otra vez
+    property var pendiente: null         // módulo que se tocó mientras se buscaban otros
     property var modulo: null            // el que se está viendo en bloques o datos
     property var vista: ({ desde: 1 })   // la lee Obd.js mientras pide los bloques
     property int bloque: 1
@@ -139,11 +142,16 @@ Item {
             conectado = true
             hayAuto = hay
             vw = Obd.esVw(sesion.vin)
+            if (sesion.vin !== vin) modulos = []         // es otro auto
+            vin = sesion.vin
             avisarAuto()
         })
     }
     function seCerro(error) {
+        anotar("Conexión cerrada. " + (motivo !== "" ? motivo : error))
         sesion = null
+        pendiente = null
+        cambiar = false
         conectado = false
         hayAuto = false
         ocupada = false
@@ -228,22 +236,49 @@ Item {
     function verModulos() {
         pagina = "modulos"
         resultado = []
-        tarea("módulos", function (fin) { this.buscarModulos(function (m) {
-            const codigos = m.tp ? "Usa el protocolo anterior de VW"
-                          : m.direccion === "7E0" && !m.leyoCodigos ? "Sus códigos y datos están en el inicio"
-                          : !m.leyoCodigos ? "No entrega sus códigos por este medio"
-                          : m.codigos.length === 0 ? "Sin códigos" : "Códigos: " + m.codigos.length
-            let filas = [{ titulo: m.nombre + " (" + m.direccion + ")", texto: m.datos.concat([codigos]).join("\n"),
-                           // Al airbag no se le prueban números al azar
-                           modulo: m.tp || (m.pieza !== "" && m.direccion !== "715") ? m : null }]
-            m.codigos.forEach(function (c) { filas.push({ titulo: c.codigo, texto: c.texto }) })
-            resultado = resultado.concat(filas)
-        }, fin) }, function (n) {
-            hayAuto = sesion.hayAuto
-            if (pagina === "modulos")
-                avisar(n < 0 ? "Esta búsqueda es solo para autos con CAN de 11 bits" : "Módulos que contestaron: " + n)
-            else avisarAuto()
+        if (modulos.length === 0) { buscarModulos(); return }
+        modulos.forEach(agregarModulo)
+        avisar("Módulos encontrados: " + modulos.length)
+    }
+    function agregarModulo(m) {
+        const codigos = m.tp ? "Usa el protocolo anterior de VW"
+                      : m.direccion === "7E0" && !m.leyoCodigos ? "Sus códigos y datos están en el inicio"
+                      : !m.leyoCodigos ? "No entrega sus códigos por este medio"
+                      : m.codigos.length === 0 ? "Sin códigos" : "Códigos: " + m.codigos.length
+        let filas = [{ titulo: m.nombre + " (" + m.direccion + ")", texto: m.datos.concat([codigos]).join("\n"),
+                       // Al airbag no se le prueban números al azar
+                       modulo: m.tp || (m.pieza !== "" && m.direccion !== "715") ? m : null }]
+        m.codigos.forEach(function (c) { filas.push({ titulo: c.codigo, texto: c.texto }) })
+        resultado = resultado.concat(filas)
+    }
+    function sumarModulo(m) {
+        modulos = modulos.concat([m])
+        if (pagina === "modulos") agregarModulo(m)
+    }
+    function buscarModulos() {
+        modulos = []
+        resultado = []
+        tarea("módulos", function (fin) { this.buscarModulos(app.sumarModulo, fin) }, function (n) {
+            terminoBusqueda(n < 0 ? "Esta búsqueda es solo para autos con CAN de 11 bits" : "Módulos que contestaron: " + n)
         })
+    }
+    function buscarAnteriores() {
+        let vistos = {}
+        modulos = modulos.filter(function (m) { return !m.tp })
+        resultado = []
+        modulos.forEach(agregarModulo)
+        modulos.forEach(function (m) { if (m.numero) vistos[m.numero] = true })
+        tarea("gateway", function (fin) { this.buscarAnteriores(vistos, app.sumarModulo, fin) }, function (n) {
+            terminoBusqueda(n < 0 ? "El gateway no contestó. Copiá el Registro." : "Módulos anteriores: " + n)
+        })
+    }
+    function terminoBusqueda(mensaje) {
+        hayAuto = sesion.hayAuto
+        const m = pendiente
+        pendiente = null
+        if (pagina !== "modulos") avisarAuto()
+        else if (m) verModulo(m)
+        else avisar(mensaje)
     }
     function verInformacion() {
         pagina = "informacion"
@@ -260,13 +295,22 @@ Item {
     function restaurar(mensaje) {
         if (!sesion) return
         tarea("restaurar", sesion.restaurar, function (hay) {
+            const m = pendiente
             hayAuto = hay
             cambiar = false
-            if (mensaje !== "") avisar(mensaje)
+            pendiente = null
+            if (m && pagina === "modulos") verModulo(m)
+            else if (mensaje !== "") avisar(mensaje)
             else avisarAuto()
         })
     }
     function verModulo(m) {
+        if (ocupada) {                   // cortar la búsqueda y entrar apenas termine
+            pendiente = m
+            sesion.cortar = true
+            avisar("Entrando a " + m.nombre + "...")
+            return
+        }
         origen = pagina
         modulo = m
         if (m.tp) verBloques()
@@ -359,6 +403,7 @@ Item {
     function volver() {
         if (pagina === "inicio") return false
         if (sesion) sesion.cortar = true
+        pendiente = null
         const deModulo = pagina === "bloques" || pagina === "datos"
         pagina = deModulo ? origen : "inicio"
         if (conectado && !deModulo) avisarAuto()
@@ -613,7 +658,7 @@ Item {
                                 Texto { text: fila.modelData.texto }
                                 Boton {
                                     visible: !!fila.modelData.modulo
-                                    enabled: app.conectado && !app.ocupada
+                                    enabled: app.conectado && app.pendiente === null
                                     width: parent.width
                                     texto: "Datos en vivo"
                                     Accessible.name: "Datos en vivo de " + fila.modelData.titulo
@@ -621,6 +666,18 @@ Item {
                                 }
                             }
                         }
+                    }
+                    Boton {
+                        visible: app.pagina === "modulos" && app.vw && !app.ocupada
+                        width: parent.width
+                        texto: "Buscar módulos anteriores (TP 2.0)"
+                        onTocado: app.buscarAnteriores()
+                    }
+                    Boton {
+                        visible: app.pagina === "modulos" && !app.ocupada
+                        width: parent.width
+                        texto: "Buscar todos de nuevo"
+                        onTocado: app.buscarModulos()
                     }
                 }
             }

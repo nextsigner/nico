@@ -76,6 +76,7 @@ function Elm(op = {}) {
     const tp = Tp(op); let crudo = false, filtro = ""
     const e = { sh: "7DF", mandados: [], s: null }
     e.enviar = t => {
+        if (t === "\r" && e.colgado) { e.colgado = false; setImmediate(() => e.s.llego("STOPPED")); return true }
         assert(t.endsWith("\r")); t = t.slice(0, -1); e.mandados.push(t)
         let r
         if (t === "ATZ") { r = "ATZ\r\r\rELM327 v1.5"; e.sh = "7DF"; crudo = false; filtro = "" }
@@ -86,7 +87,7 @@ function Elm(op = {}) {
         else if (t.startsWith("ATSH")) { e.sh = t.slice(4); r = "OK" }
         else if (t === "ATCAF0") { crudo = true; r = "OK" }
         else if (t.startsWith("ATCRA")) { filtro = t.slice(5); r = "OK" }
-        else if (t === "ATPBC001") r = op.sinPB ? "?" : "OK"
+        else if (t === "ATV1") r = op.sinV1 ? "?" : "OK"
         else if (t.startsWith("AT")) r = "OK"                             // ATAR no saca el filtro, como en los clones
         else if (crudo) r = tp(e.sh, t)
         else if (op.sinAuto) r = "SEARCHING...\rUNABLE TO CONNECT"
@@ -103,6 +104,9 @@ function Elm(op = {}) {
         }
         if (filtro && !crudo && /^7/.test(r)) r = r.split("\r").filter(x => x.startsWith(filtro)).join("\r") || "NO DATA"
         if (t === "0100" && !op.sinAuto && e.sh === "7DF") r = "SEARCHING...\r" + r
+        if (op.noPara && e.sh === "200" && crudo && filtro === "" && !t.startsWith("AT")) {
+            e.colgado = true; setImmediate(() => { e.s.espera.vence = 0; e.s.reloj() }); return true
+        }
         if (op.mudo && t === op.mudo) return true
         setImmediate(() => { if (t === "ATZ") e.s.llego("basura"); e.s.llego("\0" + r + "\r\r") })
         return true
@@ -134,7 +138,9 @@ function nueva(op) { const e = Elm(op); e.s = new O.Sesion(e.enviar, {}); return
     assert.strictEqual(de("Combustible"), "Nafta"); assert.strictEqual(de("Desde el último borrado de códigos"), "1000 km")
 
     const mods = []
-    assert.strictEqual(await hacer(s, fin => s.buscarModulos(m => mods.push(m), fin)), 6)
+    assert.strictEqual(await hacer(s, fin => s.buscarModulos(m => mods.push(m), fin)), 4)
+    const vistos = {}; mods.forEach(m => { if (m.numero) vistos[m.numero] = true })
+    assert.strictEqual(await hacer(s, fin => s.buscarAnteriores(vistos, m => mods.push(m), fin)), 2)
     igual(mods.map(m => [m.direccion, m.nombre, m.leyoCodigos, m.codigos.map(x => x.codigo)]),
         [["7E0", "Motor", true, ["P0299", "P0480"]], ["7E1", "Caja automática", false, []],
          ["710", "Gateway", false, []], ["713", "ABS", true, []],
@@ -155,8 +161,8 @@ function nueva(op) { const e = Elm(op); e.s = new O.Sesion(e.enviar, {}); return
     igual([O.mostrarBytes([1, 2]), O.mostrarBytes([0x5B]), O.mostrarBytes([75, 79, 77, 66])], ["01 02 = 258", "5B = 91", "KOMB"])
     const todos = new Set(); for (let i = 0; i < 65536; i++) todos.add(O.numeroDato(i)); assert.strictEqual(todos.size, 65536)
 
-    // Bloques de medición por TP 2.0, también con tramas repetidas y sin ATPB
-    for (const o of [{}, { repite: true }, { sinPB: true }]) {
+    // Bloques de medición por TP 2.0, también con tramas repetidas y sin ATV1. noPara: el ELM327 escucha sin parar hasta que lo interrumpen
+    for (const o of [{}, { repite: true }, { sinV1: true }, { noPara: true }]) {
         const b = nueva(o), vistos = {}; let n = 0
         await hacer(b.s, b.s.iniciar)
         assert.strictEqual(await hacer(b.s, fin => b.s.verBloques("01", { desde: 1 }, (i, v) => { vistos[i] = v; if (++n === 60) b.s.cortar = true }, fin)), true)
@@ -182,7 +188,7 @@ function nueva(op) { const e = Elm(op); e.s = new O.Sesion(e.enviar, {}); return
 
     // El adaptador se calla
     const q = nueva({ mudo: "ATH1" }), espera = hacer(q.s, q.s.iniciar)
-    setTimeout(() => { q.s.espera.vence = 0; q.s.reloj() }, 50)
+    setTimeout(() => { for (let i = 0; i < 2; i++) { q.s.espera.vence = 0; q.s.reloj() } }, 50)
     await assert.rejects(espera, /dejó de contestar/)
 
     // Otros protocolos, y una trama perdida

@@ -28,7 +28,7 @@ maneja el Bluetooth.
 | **Códigos de falla** | Guardados, pendientes y permanentes de motor y caja, con su descripción en español, y si está prendida la luz de motor. |
 | **Datos en vivo** | Temperatura, vueltas, velocidad, presión, mezcla, tensión y todos los demás que ofrezca el auto. |
 | **Motor: bloques de medición** | Solo grupo VW: los mismos bloques que muestra VCDS (001, 003, 115...), con sus valores y unidades, de a 4. |
-| **Módulos** | Busca las computadoras del auto y lee su número de pieza, programa y códigos. Cada una tiene un botón **Datos en vivo**. Usarla con el auto detenido. |
+| **Módulos** | Busca las computadoras del auto y lee su número de pieza, programa y códigos. Cada una tiene un botón **Datos en vivo**. Los que usan el protocolo anterior de VW se buscan con un botón aparte, al final de la lista. Usarla con el auto detenido. |
 | **Información** | Número de chasis, programa del motor, combustible, batería, protocolo y adaptador. |
 | **Registro** | Todo lo que se habló con el adaptador. Con **Copiar** se puede pegar en un mensaje para revisar un problema. Si la app se cerró de golpe, al volver a abrirla están los últimos renglones. |
 
