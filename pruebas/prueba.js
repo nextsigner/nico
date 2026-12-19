@@ -30,27 +30,78 @@ const modulos = {
     "7E0": { "22F187": ["62F187" + asc("06J906027DM")], "22F197": ["62F197" + asc("MED17.5.2")], "22F189": ["7F2231"],
              "19020D": ["7F1978", "5902FF" + "02990009" + "04800028" + "12340050"] },
     "7E1": { "22F187": ["7F2211"] },                                  // contesta, pero no conoce el servicio
-    "7E2": {}, "713": { "22F187": ["62F187" + asc("1K0907379BJ")], "19020D": ["5902FF"] },
+    "7E2": {}, "713": { "22F187": ["62F187" + asc("1K0907379BJ")], "19020D": ["5902FF"], "222203": ["6222030102"], "22260A": ["62260A5B"] },
     "710": { "22F187": ["62F187" + asc("7N0907530")], "19020D": ["7F1978"] }
 }
+// Módulos que hablan TP 2.0. Repite la última trama si la confirmación no es la que espera
+function Tp(op) {
+    const h = x => x.toString(16).toUpperCase().padStart(2, "0")
+    const c = { abierto: null, tx: 0, rx: 0, cola: "", ultimas: [], tarde: 0 }
+    const lista = "5A9F" + "15" + "01010001" + "17070001" + "03030001" + "04130001" + "55550000" + "FF"
+    const contesta = p => p === "1089" ? "5089" : p === "1A9F" && c.abierto === "1F" ? lista
+        : p === "2101" ? "6101" + "01C815" + "05" + "0AC3" + "14807F" + "25004B" : p === "2102" ? "ESPERA6102" + "1A28A0" : "7F2131"
+    const armar = msj => {
+        const b = [h(msj.length >> 9), h(msj.length / 2 & 255), ...msj.match(/../g)], r = []
+        while (b.length) { const d = b.splice(0, 7); r.push(h((b.length ? 0x20 : 0x10) | c.tx) + d.join("")); c.tx = c.tx + 1 & 15 }
+        return r
+    }
+    const id = l => l.map(x => "300" + x).join("\r") || "NO DATA"
+    return (sh, t) => {
+        if (sh === "200") {
+            const tp = t.slice(0, 2)
+            assert(t.endsWith("C00010000301"))
+            if (!["01", "1F"].includes(tp)) return "NO DATA"
+            Object.assign(c, { abierto: tp, tx: 0, rx: 0, ultimas: [], cola: "" })
+            return (0x200 + parseInt(tp, 16)).toString(16) + "00D00003400701"
+        }
+        assert.strictEqual(sh, "740")
+        if (t.startsWith("A0")) return id(["A10F8AFF4AFF"])
+        if (t === "A8") { c.abierto = null; return id(["A8"]) }
+        if (t === "A3") { const r = c.cola ? armar(c.cola) : []; c.cola = ""; if (r.length) c.ultimas = r; return id(["A10F8AFF4AFF", ...r]) }
+        if (t[0] === "B") {
+            if (op.repite && ++c.tarde % 3 === 0) return id(c.ultimas)       // no le llegó a tiempo: repite
+            assert.strictEqual(parseInt(t[1], 16), c.tx)
+            return "NO DATA"
+        }
+        assert.strictEqual(t[0], "1"); assert.strictEqual(parseInt(t[1], 16), c.rx); c.rx = c.rx + 1 & 15
+        assert.strictEqual(parseInt(t.slice(2, 6), 16), (t.length - 6) / 2)
+        let r = contesta(t.slice(6))
+        const ack = "B" + c.rx.toString(16).toUpperCase()
+        if (r.startsWith("ESPERA")) { const ya = armar("7F2178"); c.cola = r.slice(6); c.ultimas = ya; return id([ack, ...ya]) }
+        c.ultimas = armar(r)
+        return id([ack, ...c.ultimas])
+    }
+}
 function Elm(op = {}) {
+    const tp = Tp(op); let crudo = false, filtro = ""
     const e = { sh: "7DF", mandados: [], s: null }
     e.enviar = t => {
         assert(t.endsWith("\r")); t = t.slice(0, -1); e.mandados.push(t)
         let r
-        if (t === "ATZ") r = "ATZ\r\r\rELM327 v1.5"
+        if (t === "ATZ") { r = "ATZ\r\r\rELM327 v1.5"; e.sh = "7DF"; crudo = false; filtro = "" }
         else if (t === "ATE0") r = "ATE0\rOK"
         else if (t === "ATRV") r = "12.6V"
         else if (t === "ATDPN") r = "A6"
         else if (t === "ATDP") r = "AUTO, ISO 15765-4 (CAN 11/500)"
         else if (t.startsWith("ATSH")) { e.sh = t.slice(4); r = "OK" }
-        else if (t.startsWith("AT")) r = "OK"
+        else if (t === "ATCAF0") { crudo = true; r = "OK" }
+        else if (t.startsWith("ATCRA")) { filtro = t.slice(5); r = "OK" }
+        else if (t === "ATPBC001") r = op.sinPB ? "?" : "OK"
+        else if (t.startsWith("AT")) r = "OK"                             // ATAR no saca el filtro, como en los clones
+        else if (crudo) r = tp(e.sh, t)
         else if (op.sinAuto) r = "SEARCHING...\rUNABLE TO CONNECT"
         else if (e.sh === "7DF") r = comunes[t] ? comunes[t].flatMap(x => tramas(...x)).join("\r") : "NO DATA"
         else {
-            const m = (modulos[e.sh] || {})[t], id = (parseInt(e.sh, 16) + (e.sh[1] === "E" ? 8 : 0x6A)).toString(16).toUpperCase()
+            let m = (modulos[e.sh] || {})[t]
+            if (!m && modulos[e.sh] && t.startsWith("22")) {                 // datos: contesta los que tiene
+                const d = t.slice(2).match(/..../g).map(x => (modulos[e.sh]["22" + x] || [""])[0].slice(2)).join("")
+                m = [d ? "62" + d : "7F2231"]
+                if (e.sh === "7E2") m = null
+            }
+            const id = (parseInt(e.sh, 16) + (e.sh[1] === "E" ? 8 : 0x6A)).toString(16).toUpperCase()
             r = m ? m.flatMap(x => tramas(id, x)).join("\r") : "NO DATA"
         }
+        if (filtro && !crudo && /^7/.test(r)) r = r.split("\r").filter(x => x.startsWith(filtro)).join("\r") || "NO DATA"
         if (t === "0100" && !op.sinAuto && e.sh === "7DF") r = "SEARCHING...\r" + r
         if (op.mudo && t === op.mudo) return true
         setImmediate(() => { if (t === "ATZ") e.s.llego("basura"); e.s.llego("\0" + r + "\r\r") })
@@ -83,14 +134,38 @@ function nueva(op) { const e = Elm(op); e.s = new O.Sesion(e.enviar, {}); return
     assert.strictEqual(de("Combustible"), "Nafta"); assert.strictEqual(de("Desde el último borrado de códigos"), "1000 km")
 
     const mods = []
-    assert.strictEqual(await hacer(s, fin => s.buscarModulos(m => mods.push(m), fin)), 4)
+    assert.strictEqual(await hacer(s, fin => s.buscarModulos(m => mods.push(m), fin)), 6)
     igual(mods.map(m => [m.direccion, m.nombre, m.leyoCodigos, m.codigos.map(x => x.codigo)]),
         [["7E0", "Motor", true, ["P0299", "P0480"]], ["7E1", "Caja automática", false, []],
-         ["710", "Gateway", false, []], ["713", "ABS", true, []]])
+         ["710", "Gateway", false, []], ["713", "ABS", true, []],
+         ["TP 2.0, 01", "Motor", false, []], ["TP 2.0, 17", "Tablero", false, []]])
+    assert.strictEqual(mods[4].tp, "01")
     igual(mods[0].datos, ["Pieza 06J906027DM", "MED17.5.2"])
     assert.strictEqual(e.sh, "7DF")
+    assert.strictEqual((await hacer(s, s.leerCodigos)).length, 2)            // sigue andando después de buscar
+
+    // Datos de un módulo moderno
+    const abs = { dir: "713", responde: "77D" }, hay = {}
+    let paso = await hacer(s, fin => s.buscarDatos(abs, 0, (n, d) => { hay[n] = d }, p => { if (p > 600) s.cortar = true }, fin))
+    igual(hay, { "2203": [1, 2], "260A": [0x5B] }); assert(paso > 600)
+    assert(e.mandados.includes("22220022012202"))
+    let vueltas = 0
+    assert.strictEqual(await hacer(s, fin => s.verDatos(abs, Object.keys(hay), () => { if (++vueltas === 50) s.cortar = true }, fin)), true)
+    assert.strictEqual(await hacer(s, fin => s.buscarDatos({ dir: "7E2", responde: "7EA" }, 0, () => {}, () => {}, fin)), -1)
+    igual([O.mostrarBytes([1, 2]), O.mostrarBytes([0x5B]), O.mostrarBytes([75, 79, 77, 66])], ["01 02 = 258", "5B = 91", "KOMB"])
+    const todos = new Set(); for (let i = 0; i < 65536; i++) todos.add(O.numeroDato(i)); assert.strictEqual(todos.size, 65536)
+
+    // Bloques de medición por TP 2.0, también con tramas repetidas y sin ATPB
+    for (const o of [{}, { repite: true }, { sinPB: true }]) {
+        const b = nueva(o), vistos = {}; let n = 0
+        await hacer(b.s, b.s.iniciar)
+        assert.strictEqual(await hacer(b.s, fin => b.s.verBloques("01", { desde: 1 }, (i, v) => { vistos[i] = v; if (++n === 60) b.s.cortar = true }, fin)), true)
+        igual(vistos, { 1: ["840 rpm", "95,0 °C", "-1,0 %", "01001011"], 2: ["120 °C"], 3: [], 4: [] })
+        assert.strictEqual(await hacer(b.s, b.s.restaurar), true)
+        assert.strictEqual(await hacer(b.s, fin => b.s.verBloques("09", { desde: 1 }, () => {}, fin)), false)
+    }
     // Solo lectura: nada de borrar (04, 14), escribir (2E), reiniciar (11) ni rutinas (31)
-    e.mandados.forEach(t => assert(/^(AT|01|03$|07$|0A$|09|22|1902)/.test(t), t))
+    e.mandados.forEach(t => assert(/^(AT|01|03$|07$|0A$|09|22|1902|1FC0|A[0138]|B.$|1.0002(1089|1A9F|21..)$)/.test(t), t))
 
     assert(!/function\s*\*|yield /.test(fs.readFileSync(path.join(__dirname, "..", "Obd.js"), "utf8").replace(/\/\/.*/g, "")))
 

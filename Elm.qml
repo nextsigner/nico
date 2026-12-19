@@ -21,10 +21,20 @@ Item {
     property bool ocupada: false
     property string estado: "Cargando..."
     property string motivo: ""           // por qué se cortó
-    property string pagina: "inicio"     // inicio, codigos, vivo, modulos, informacion, registro
+    property string pagina: "inicio"     // inicio, codigos, vivo, modulos, informacion, registro, bloques, datos
+    property string origen: "inicio"     // adónde se vuelve desde bloques y datos
     property var renglones: []           // el registro, los últimos 400 renglones
     property string registro: ""         // lo mismo en un texto, armado solo para mostrarlo
     property var resultado: []           // filas {titulo, texto} de codigos, modulos e informacion
+    property bool vw: false
+    property var modulo: null            // el que se está viendo en bloques o datos
+    property var vista: ({ desde: 1 })   // la lee Obd.js mientras pide los bloques
+    property int bloque: 1
+    property bool buscando: false        // en datos: buscando números nuevos o leyendo los encontrados
+    property bool cambiar: false         // pasar de una cosa a la otra cuando termine la lectura en marcha
+    property bool soloCambian: false
+    property int pasoDatos: 0
+    property var filaDato: ({})          // número de dato -> fila en valores
 
     Settings {
         id: cfg
@@ -33,6 +43,7 @@ Item {
         // Para saber qué pasó si se cierra de golpe: la lectura en marcha y los últimos renglones
         property string enMarcha: ""
         property string ultimos: ""
+        property string datosModulos: "{}"   // por número de pieza: {paso, n: [datos encontrados]}
     }
 
     Component.onCompleted: {
@@ -127,6 +138,7 @@ Item {
             cfg.aparato = con.aparato
             conectado = true
             hayAuto = hay
+            vw = Obd.esVw(sesion.vin)
             avisarAuto()
         })
     }
@@ -205,7 +217,7 @@ Item {
             let fila = {}
             pids.forEach(function (p, i) {
                 fila[p] = i
-                datos.append({ nombre: Obd.DATOS[p].nombre, unidad: Obd.DATOS[p].unidad, valor: "..." })
+                datos.append({ nombre: Obd.datoDe(p).nombre, unidad: Obd.datoDe(p).unidad, valor: "..." })
             })
             avisar("Datos en vivo: " + pids.length)
             tarea("datos en vivo", function (fin) {
@@ -217,12 +229,17 @@ Item {
         pagina = "modulos"
         resultado = []
         tarea("módulos", function (fin) { this.buscarModulos(function (m) {
-            const codigos = !m.leyoCodigos ? "No entrega sus códigos por este medio"
+            const codigos = m.tp ? "Usa el protocolo anterior de VW"
+                          : m.direccion === "7E0" && !m.leyoCodigos ? "Sus códigos y datos están en el inicio"
+                          : !m.leyoCodigos ? "No entrega sus códigos por este medio"
                           : m.codigos.length === 0 ? "Sin códigos" : "Códigos: " + m.codigos.length
-            let filas = [{ titulo: m.nombre + " (" + m.direccion + ")", texto: m.datos.concat([codigos]).join("\n") }]
+            let filas = [{ titulo: m.nombre + " (" + m.direccion + ")", texto: m.datos.concat([codigos]).join("\n"),
+                           // Al airbag no se le prueban números al azar
+                           modulo: m.tp || (m.pieza !== "" && m.direccion !== "715") ? m : null }]
             m.codigos.forEach(function (c) { filas.push({ titulo: c.codigo, texto: c.texto }) })
             resultado = resultado.concat(filas)
         }, fin) }, function (n) {
+            hayAuto = sesion.hayAuto
             if (pagina === "modulos")
                 avisar(n < 0 ? "Esta búsqueda es solo para autos con CAN de 11 bits" : "Módulos que contestaron: " + n)
             else avisarAuto()
@@ -237,15 +254,125 @@ Item {
             else avisarAuto()
         })
     }
+
+    // ---------- Datos de un módulo ----------
+    // Después de hablar con un módulo hay que dejar el adaptador listo para lo demás
+    function restaurar(mensaje) {
+        if (!sesion) return
+        tarea("restaurar", sesion.restaurar, function (hay) {
+            hayAuto = hay
+            cambiar = false
+            if (mensaje !== "") avisar(mensaje)
+            else avisarAuto()
+        })
+    }
+    function verModulo(m) {
+        origen = pagina
+        modulo = m
+        if (m.tp) verBloques()
+        else verDatos()
+    }
+
+    // Módulos anteriores, por TP 2.0: 4 bloques a la vez
+    function verBloques() {
+        pagina = "bloques"
+        irABloque(1)
+        tarea("bloques de " + modulo.nombre, function (fin) {
+            this.verBloques(app.modulo.tp, app.vista, function (n, valores) {
+                const i = n - app.bloque
+                if (i < 0 || i > 3) return
+                app.estado = app.modulo.nombre
+                bloques.setProperty(i, "texto", valores.length ? valores.join("\n") : "No existe")
+            }, fin)
+        }, function (bien) {
+            restaurar(bien ? "" : "No se pudo leer el módulo. Copiá el Registro.")
+        })
+    }
+    function irABloque(n) {
+        bloque = Math.max(1, Math.min(252, n))
+        vista.desde = bloque
+        bloques.clear()
+        for (let i = 0; i < 4; i++) bloques.append({ titulo: "Bloque " + ("00" + (bloque + i)).slice(-3), texto: "..." })
+    }
+
+    // Módulos modernos: se buscan los datos que tiene y después se leen una y otra vez
+    function leerGuardados() {
+        try { return JSON.parse(cfg.datosModulos) } catch (e) { return {} }
+    }
+    function guardarDatos() {
+        let g = leerGuardados()
+        g[modulo.pieza] = { paso: pasoDatos, n: Object.keys(filaDato) }
+        cfg.datosModulos = JSON.stringify(g)
+    }
+    function verDatos() {
+        const g = leerGuardados()[modulo.pieza] || { paso: 0, n: [] }
+        pagina = "datos"
+        soloCambian = false
+        pasoDatos = g.paso
+        filaDato = {}
+        valores.clear()
+        g.n.forEach(function (n) { ponerDato(n, "...") })
+        leerDatos(g.n.length === 0)
+    }
+    function ponerDato(n, texto) {
+        const i = filaDato[n]
+        if (i === undefined) {
+            filaDato[n] = valores.count
+            valores.append({ numero: n, texto: texto, cambio: false })
+            return
+        }
+        const antes = valores.get(i).texto
+        if (antes === texto) return
+        valores.setProperty(i, "texto", texto)
+        if (antes !== "..." && !buscando) valores.setProperty(i, "cambio", true)
+    }
+    function leerDatos(buscar) {
+        const m = modulo
+        const q = { dir: m.direccion, responde: m.responde }
+        buscando = buscar
+        cambiar = false
+        estado = m.nombre + ": datos " + valores.count
+        tarea((buscar ? "buscar datos de " : "datos de ") + m.nombre, function (fin) {
+            if (buscar) this.buscarDatos(q, app.pasoDatos, function (n, d) { app.ponerDato(n, Obd.mostrarBytes(d)) }, app.avanzar, fin)
+            else this.verDatos(q, Object.keys(app.filaDato), function (n, d) { app.ponerDato(n, Obd.mostrarBytes(d)) }, fin)
+        }, function (r) {
+            const mudo = r === -1 || r === false
+            guardarDatos()
+            if (mudo) restaurar("El módulo dejó de contestar")
+            else if (pagina !== "datos") restaurar("")
+            else if (cambiar || buscar) leerDatos(!buscar)     // terminó todo o se tocó el botón
+            else restaurar("")
+        })
+    }
+    function avanzar(paso) {
+        if (paso >> 8 !== pasoDatos >> 8) { pasoDatos = paso; guardarDatos() }
+        pasoDatos = paso
+        if (paso % 10 === 0)
+            estado = "Buscando: " + (paso * 100 / Obd.TOTAL_DATOS).toFixed(1).replace(".", ",") + " %. Datos: " + valores.count
+    }
+    function alternar() {
+        if (!sesion) return
+        if (ocupada) { cambiar = true; sesion.cortar = true }
+        else leerDatos(!buscando)
+    }
+
     function volver() {
         if (pagina === "inicio") return false
         if (sesion) sesion.cortar = true
-        pagina = "inicio"
-        if (conectado) avisarAuto()
+        const deModulo = pagina === "bloques" || pagina === "datos"
+        pagina = deModulo ? origen : "inicio"
+        if (conectado && !deModulo) avisarAuto()
         return true
     }
     function copiar() {
+        let lineas = []
+        const m = pagina === "bloques" ? bloques : valores
+        for (let i = 0; i < m.count; i++) {
+            const f = m.get(i)
+            lineas.push((f.titulo || f.numero) + ": " + f.texto.replace(/\n/g, ", ") + (f.cambio ? " (cambió)" : ""))
+        }
         const texto = pagina === "registro" ? registro
+                    : pagina === "bloques" || pagina === "datos" ? modulo.nombre + " " + modulo.pieza + "\n" + lineas.join("\n")
                     : resultado.map(function (f) { return f.titulo + ": " + f.texto.replace(/\n/g, ", ") }).join("\n")
         clipboard.setText(texto)
         avisar("Copiado")
@@ -256,6 +383,8 @@ Item {
     }
 
     ListModel { id: datos }
+    ListModel { id: bloques }
+    ListModel { id: valores }
 
     // ---------- Componentes ----------
     component Texto: Text {
@@ -324,7 +453,7 @@ Item {
             }
             Boton {
                 id: botonCopiar
-                visible: app.pagina === "registro" || (app.pagina !== "inicio" && app.pagina !== "vivo" && app.resultado.length > 0)
+                visible: app.pagina === "registro" || (app.pagina !== "inicio" && app.pagina !== "vivo" && (app.resultado.length > 0 || app.pagina === "bloques" || app.pagina === "datos"))
                 anchors.right: parent.right
                 width: app.fs * 4.6
                 texto: "Copiar"
@@ -413,6 +542,13 @@ Item {
                         onTocado: app.verVivo()
                     }
                     Boton {
+                        visible: app.conectado && app.vw
+                        enabled: app.hayAuto && !app.ocupada
+                        width: menu.ancho
+                        texto: "Motor: bloques de medición"
+                        onTocado: app.verModulo({ nombre: "Motor", tp: "01", pieza: "" })
+                    }
+                    Boton {
                         visible: app.conectado
                         enabled: app.hayAuto && !app.ocupada
                         width: menu.ancho
@@ -467,15 +603,22 @@ Item {
                             border.color: "white"
                             border.width: 1
                             radius: app.fs * 0.3
-                            Accessible.role: Accessible.StaticText
-                            Accessible.name: modelData.titulo + ". " + modelData.texto
                             Column {
                                 id: contenido
                                 x: app.fs * 0.5
                                 y: app.fs * 0.5
                                 width: parent.width - app.fs
-                                Texto { text: fila.modelData.titulo; font.pixelSize: app.fs * 1.2; Accessible.ignored: true }
-                                Texto { text: fila.modelData.texto; Accessible.ignored: true }
+                                spacing: app.fs * 0.2
+                                Texto { text: fila.modelData.titulo; font.pixelSize: app.fs * 1.2 }
+                                Texto { text: fila.modelData.texto }
+                                Boton {
+                                    visible: !!fila.modelData.modulo
+                                    enabled: app.conectado && !app.ocupada
+                                    width: parent.width
+                                    texto: "Datos en vivo"
+                                    Accessible.name: "Datos en vivo de " + fila.modelData.titulo
+                                    onTocado: app.verModulo(fila.modelData.modulo)
+                                }
                             }
                         }
                     }
@@ -532,6 +675,117 @@ Item {
                             font.pixelSize: app.fs * 1.8
                             text: celda.valor + (celda.unidad === "" || celda.valor === "sin dato" ? "" : " " + celda.unidad)
                             Accessible.ignored: true
+                        }
+                    }
+                }
+            }
+
+            // ---------- Bloques de medición ----------
+            Item {
+                visible: app.pagina === "bloques"
+                anchors.fill: parent
+                Row {
+                    id: saltos
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    spacing: app.fs * 0.4
+                    Repeater {
+                        model: [-20, -4, 4, 20]
+                        Boton {
+                            required property int modelData
+                            width: (saltos.width - saltos.spacing * 3) / 4
+                            texto: (modelData > 0 ? "+" : "") + modelData
+                            Accessible.name: (modelData > 0 ? "Avanzar " : "Retroceder ") + Math.abs(modelData) + " bloques"
+                            onTocado: app.irABloque(app.bloque + modelData)
+                        }
+                    }
+                }
+                Flickable {
+                    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: saltos.top; bottomMargin: app.fs * 0.4 }
+                    contentWidth: width
+                    contentHeight: grillaBloques.height
+                    clip: true
+                    Grid {
+                        id: grillaBloques
+                        width: parent.width
+                        columns: 2
+                        spacing: app.fs * 0.4
+                        Repeater {
+                            model: bloques
+                            Rectangle {
+                                id: cuadro
+                                required property string titulo
+                                required property string texto
+                                width: (grillaBloques.width - grillaBloques.spacing) / 2
+                                height: Math.max(app.fs * 9, textoBloque.height + app.fs)
+                                color: "black"
+                                border.color: "white"
+                                border.width: 1
+                                radius: app.fs * 0.3
+                                Column {
+                                    id: textoBloque
+                                    x: app.fs * 0.4
+                                    y: app.fs * 0.4
+                                    width: parent.width - app.fs * 0.8
+                                    Texto { text: cuadro.titulo }
+                                    Texto { text: cuadro.texto; font.pixelSize: app.fs * 1.2 }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------- Datos de un módulo ----------
+            Item {
+                visible: app.pagina === "datos"
+                anchors.fill: parent
+                Row {
+                    id: botonesDatos
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    spacing: app.fs * 0.4
+                    Boton {
+                        width: (parent.width - parent.spacing) / 2
+                        enabled: app.conectado && !app.cambiar
+                        texto: app.buscando ? "Ver en vivo" : "Buscar más"
+                        onTocado: app.alternar()
+                    }
+                    Boton {
+                        width: (parent.width - parent.spacing) / 2
+                        texto: app.soloCambian ? "Ver todos" : "Solo los que cambian"
+                        onTocado: app.soloCambian = !app.soloCambian
+                    }
+                }
+                ListView {
+                    anchors { left: parent.left; right: parent.right; top: parent.top; bottom: botonesDatos.top; bottomMargin: app.fs * 0.4 }
+                    clip: true
+                    model: valores
+                    // Los que cambiaron quedan en blanco con letra negra
+                    delegate: Item {
+                        id: filaValor
+                        required property string numero
+                        required property string texto
+                        required property bool cambio
+                        readonly property bool mostrar: cambio || !app.soloCambian
+                        width: ListView.view.width
+                        height: mostrar ? textoValor.height + app.fs * 0.8 : 0
+                        visible: mostrar
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.bottomMargin: app.fs * 0.2
+                            color: filaValor.cambio ? "white" : "black"
+                            border.color: "white"
+                            border.width: 1
+                            radius: app.fs * 0.2
+                            Texto {
+                                id: textoValor
+                                x: app.fs * 0.4
+                                y: app.fs * 0.3
+                                width: parent.width - app.fs * 0.8
+                                color: filaValor.cambio ? "black" : "white"
+                                text: filaValor.numero + ": " + filaValor.texto
+                            }
                         }
                     }
                 }

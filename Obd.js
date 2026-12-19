@@ -210,30 +210,70 @@ var DATOS = {
     "2C": dato("EGR pedida", "%", 1, porc),
     "2E": dato("Purga de vapores", "%", 1, porc),
     "62": dato("Par del motor", "%", 1, function (a) { return a - 125 }),
+    "03": dato("Control de mezcla", "", 1, function (a) {
+        return { 0: "apagado", 1: "abierto, frío", 2: "cerrado", 4: "abierto, por carga", 8: "abierto, por falla", 16: "cerrado, con falla" }[a] || hex(a, 2)
+    }),
+    "01": dato("Códigos guardados", "", 1, function (a) { return a & 127 }),
+    "16": dato("Sonda lambda 3", "V", 1, function (a) { return a / 200 }, 2),
+    "25": dato("Lambda, sonda 2", "", 2, lambda, 2),
+    "35": dato("Lambda, sonda 2", "", 2, lambda, 2),
+    "3D": dato("Temperatura del catalizador, banco 2", "°C", 2, function (a, b) { return dos(a, b) / 10 - 40 }),
+    "3E": dato("Temperatura del catalizador, sensor 2", "°C", 2, function (a, b) { return dos(a, b) / 10 - 40 }),
+    "47": dato("Mariposa, sensor B", "%", 1, porc),
+    "48": dato("Mariposa, sensor C", "%", 1, porc),
+    "4B": dato("Pedal acelerador, sensor F", "%", 1, porc),
+    "5A": dato("Pedal acelerador, posición relativa", "%", 1, porc),
+    "55": dato("Ajuste corto, segunda sonda", "%", 1, ajuste, 1),
+    "56": dato("Ajuste largo, segunda sonda", "%", 1, ajuste, 1),
+    "32": dato("Presión de vapores", "Pa", 2, function (a, b) { return (a > 127 ? dos(a, b) - 65536 : dos(a, b)) / 4 }),
+    "52": dato("Etanol en el combustible", "%", 1, porc),
+    "61": dato("Par pedido", "%", 1, function (a) { return a - 125 }),
+    "63": dato("Par de referencia", "Nm", 2, dos),
+    "4D": dato("Tiempo con la luz de motor prendida", "min", 2, dos),
+    "4E": dato("Tiempo desde el último borrado", "min", 2, dos),
+    "30": dato("Calentamientos desde el último borrado", "", 1, function (a) { return a }),
     "1F": dato("Tiempo desde el arranque", "min", 2, function (a, b) { return dos(a, b) / 60 }),
     "21": dato("Recorrido con la luz de motor prendida", "km", 2, dos),
     "31": dato("Recorrido desde el último borrado", "km", 2, dos)
 }
 // En el orden en que se muestran
-var ORDEN = ["05", "0C", "0D", "5C", "42", "0B", "0F", "46", "04", "43", "10", "11", "45", "4C", "49", "4A", "06", "07", "08",
-             "09", "44", "24", "34", "14", "15", "0E", "0A", "23", "59", "33", "3C", "2F", "5E", "2C", "2E", "62", "1F", "21", "31"]
+var ORDEN = ["05", "0C", "0D", "5C", "42", "0B", "0F", "46", "04", "43", "10", "11", "45", "47", "48", "4C", "49", "4A", "4B", "5A", "06", "07", "08",
+             "09", "44", "24", "34", "25", "35", "14", "15", "16", "55", "56", "03", "0E", "0A", "23", "59", "33", "3C", "3D", "3E", "2F", "52", "5E", "2C", "2E", "32", "61", "62", "63",
+             "1F", "01", "21", "4D", "31", "4E", "30"]
+// Los que no son mediciones: listas de datos disponibles, sensores instalados, controles hechos y norma
+var OMITIR = ["00", "20", "40", "60", "80", "02", "13", "1C", "1D", "41", "4F", "50", "51"]
+function datoDe(pid) { return DATOS[pid] || { nombre: "Dato " + pid + " (sin traducir)", unidad: "", bytes: 1, f: null, dec: 0 } }
 var RAPIDOS = ["05", "0C", "0D"]
 
+function numero(n, decimales) { return n.toFixed(decimales).replace(/^-(0(\.0+)?)$/, "$1").replace(".", ",") }
+function aHex(d) { return d.map(function (b) { return hex(b, 2) }).join(" ") }
 function valor(pid, d) {
-    var p = DATOS[pid]
+    var p = datoDe(pid)
     if (d.length < p.bytes) return null
-    return p.f(d[0], d[1]).toFixed(p.dec).replace(/^-(0(\.0+)?)$/, "$1").replace(".", ",")
+    if (!p.f) return aHex(d)
+    var v = p.f(d[0], d[1])
+    return typeof v === "string" ? v : numero(v, p.dec)
 }
 
 // ---------- Módulos ----------
 
 // Cómo se llega a cada módulo en autos del grupo Volkswagen (VW, Audi, Seat, Škoda). Contestan en la dirección + 6A.
+// Dirección, número de VCDS y nombre
 var MODULOS_VW = [
-    ["710", "Gateway"], ["713", "ABS"], ["714", "Tablero"], ["715", "Airbag"], ["712", "Dirección asistida"],
-    ["70E", "Electrónica central"], ["70C", "Volante"], ["746", "Climatizador"], ["74A", "Puerta del conductor"],
-    ["74B", "Puerta del acompañante"], ["70A", "Ayuda para estacionar"], ["754", "Faros"], ["773", "Radio y navegación"],
-    ["757", "Control de distancia"], ["74F", "Cámara delantera"], ["767", "Telemática"]
+    ["710", "19", "Gateway"], ["713", "03", "ABS"], ["714", "17", "Tablero"], ["715", "15", "Airbag"], ["712", "44", "Dirección asistida"],
+    ["70E", "09", "Electrónica central"], ["70C", "16", "Volante"], ["746", "08", "Climatizador"], ["74A", "42", "Puerta del conductor"],
+    ["74B", "52", "Puerta del acompañante"], ["70A", "10", "Ayuda para estacionar"], ["754", "55", "Faros"], ["773", "56", "Radio"],
+    ["757", "13", "Control de distancia"], ["74F", "20", "Cámara delantera"], ["767", "75", "Telemática"]
 ]
+// Los demás nombres, por número de VCDS
+var NUMEROS_VW = {
+    "01": "Motor", "02": "Caja automática", "05": "Acceso y arranque", "06": "Asiento del acompañante", "07": "Pantalla delantera",
+    "11": "Motor 2", "14": "Suspensión", "18": "Calefacción adicional", "22": "Tracción integral", "25": "Inmovilizador",
+    "29": "Faro izquierdo", "2B": "Traba de la dirección", "35": "Cierre centralizado", "36": "Asiento del conductor", "37": "Navegación", "39": "Faro derecho",
+    "46": "Confort", "47": "Equipo de sonido", "53": "Freno de estacionamiento", "5F": "Radio y navegación", "61": "Batería",
+    "62": "Puerta trasera izquierda", "65": "Presión de neumáticos", "69": "Acoplado", "72": "Puerta trasera derecha", "76": "Ayuda para estacionar 2", "77": "Teléfono"
+}
+MODULOS_VW.forEach(function (m) { NUMEROS_VW[m[1]] = m[2] })
 function esVw(vin) { return /^(WVW|WV1|WV2|WV3|WVG|1VW|1V2|3VW|3VV|9BW|8AW|LSV|LFV|AAV|XW8|MEX|WAU|WUA|TRU|WA1|VSS|TMB)/.test(vin) }
 
 var COMBUSTIBLES = { 1: "Nafta", 2: "Metanol", 3: "Etanol", 4: "Diésel", 5: "GLP", 6: "GNC", 7: "Propano", 8: "Eléctrico",
@@ -317,17 +357,31 @@ Sesion.prototype.pedir = function (pedido, sigue) {
     this.mandar(pedido, function (t) { sigue.call(this, respuestas(t, this.protocolo, pedido)) })
 }
 
+// Deja el adaptador como recién enchufado y con los ajustes de la app
+Sesion.prototype.prepararAdaptador = function (sigue) {
+    this.mandar("ATZ", function (v) {
+        var m = v.match(/(ELM|OBD)[^\r\n]*/i)
+        this.version = m ? m[0].trim() : this.version || "Desconocida"
+        // Sin eco, sin renglones de más, con encabezados y espera automática
+        this.mandar("ATE0", function () {
+            this.mandarTodas(["ATL0", "ATS0", "ATH1", "ATAT1"], sigue)
+        }, { quiere: /OK/ })
+    }, { quiere: /ELM|OBD|V\s*\d/i, opcional: true, ms: 5000 })
+}
 // Prepara el adaptador y busca el auto. Da si el auto contestó
 Sesion.prototype.iniciar = function (fin) {
     this.avisar("estado", "Preparando el adaptador...")
-    this.mandar("ATZ", function (v) {
-        var m = v.match(/(ELM|OBD)[^\r\n]*/i)
-        this.version = m ? m[0].trim() : "Desconocida"
-        // Sin eco, sin renglones de más, con encabezados y espera automática
-        this.mandar("ATE0", function () {
-            this.mandarTodas(["ATL0", "ATS0", "ATH1", "ATAT1"], function () { this.buscarAuto(fin) })
-        }, { quiere: /OK/ })
-    }, { quiere: /ELM|OBD|V\s*\d/i, opcional: true, ms: 5000 })
+    this.prepararAdaptador(function () { this.buscarAuto(fin) })
+}
+// Volver a las lecturas comunes después de hablar con un módulo. Se reinicia el adaptador porque algunos
+// clones no sacan el filtro con ATAR y después todo da NO DATA
+Sesion.prototype.restaurar = function (fin) {
+    this.avisar("estado", "Volviendo a la lectura común...")
+    this.prepararAdaptador(function () {
+        this.mandar("ATSP" + hex(this.protocolo, 1), function () {
+            this.pedir("0100", function (r) { this.hayAuto = r.length > 0; fin(this.hayAuto) })
+        })
+    })
 }
 Sesion.prototype.buscarAuto = function (fin) {
     this.avisar("estado", "Buscando el auto...")
@@ -394,7 +448,8 @@ Sesion.prototype.datosDisponibles = function (fin) {
                     }
             })
             if (sigue && base < 0x60) leer.call(this, base + 0x20)
-            else fin(ORDEN.filter(function (p) { return hay[p] }))
+            else fin(ORDEN.filter(function (p) { return hay[p] })
+                          .concat(Object.keys(hay).filter(function (p) { return !DATOS[p] && OMITIR.indexOf(p) < 0 }).sort()))
         })
     }
     leer.call(this, 0)
@@ -477,18 +532,18 @@ Sesion.prototype.buscarModulos = function (encontrado, fin) {
     if (this.protocolo !== 6 && this.protocolo !== 8) { fin(-1); return }
     var lista = [], n = 0, hallados = 0
     for (var i = 0; i < 8; i++)
-        lista.push({ dir: hex(0x7E0 + i, 3), responde: hex(0x7E8 + i, 3), nombre: nombreModulo(hex(0x7E8 + i, 3)), comun: true })
-    if (this.vin === "" || esVw(this.vin))
+        lista.push({ dir: hex(0x7E0 + i, 3), responde: hex(0x7E8 + i, 3), nombre: nombreModulo(hex(0x7E8 + i, 3)), comun: true, numero: "" })
+    var vw = this.vin === "" || esVw(this.vin), vistos = {}
+    if (vw)
         MODULOS_VW.forEach(function (m) {
-            lista.push({ dir: m[0], responde: hex(parseInt(m[0], 16) + 0x6A, 3), nombre: m[1], comun: false })
+            lista.push({ dir: m[0], responde: hex(parseInt(m[0], 16) + 0x6A, 3), nombre: m[2], comun: false, numero: m[1] })
         })
 
     this.deAUno(lista, function (q, seguir) {
         if (this.cortar) { seguir(); return }
         this.avisar("estado", "Buscando módulos: " + (++n) + " de " + lista.length)
-        // Hasta 0,4 segundos por módulo. Los ATFC: a quién pedirle que siga cuando la respuesta es larga
-        this.mandarTodas(["ATST64", "ATSH" + q.dir, "ATCRA" + q.responde, "ATFCSH" + q.dir, "ATFCSD300000", "ATFCSM1"], function () {
-            var m = { nombre: q.nombre, direccion: q.dir, datos: [], codigos: [], leyoCodigos: false }
+        this.apuntar(q, function () {
+            var m = { nombre: q.nombre, direccion: q.dir, responde: q.responde, pieza: "", datos: [], codigos: [], leyoCodigos: false }
             function listo() { hallados++; encontrado(m); seguir() }
             this.pedirModulo("22F187", q.responde, function (pieza) {                 // número de pieza
                 if (pieza === null) {
@@ -497,6 +552,8 @@ Sesion.prototype.buscarModulos = function (encontrado, fin) {
                     this.pedirModulo("0100", q.responde, function (d) { if (d === null) seguir(); else listo() })
                     return
                 }
+                vistos[q.numero] = true
+                m.pieza = aTexto(pieza) || q.dir
                 if (aTexto(pieza)) m.datos.push("Pieza " + aTexto(pieza))
                 this.pedirModulo("22F197", q.responde, function (nombre) {            // nombre que se da el módulo
                     if (nombre && aTexto(nombre)) m.datos.push(aTexto(nombre))
@@ -516,7 +573,275 @@ Sesion.prototype.buscarModulos = function (encontrado, fin) {
             })
         })
     }, function () {
-        // Dejar todo como estaba para las lecturas comunes
-        this.mandarTodas(["ATFCSM0", "ATAR", "ATSH7DF", "ATST32"], function () { fin(hallados) })
+        if (!vw || this.cortar) { this.restaurar(function () { fin(hallados) }); return }
+        // Los que no contestaron pueden hablar TP 2.0: el gateway sabe cuáles están instalados
+        this.avisar("estado", "Preguntando al gateway...")
+        this.leerInstalados(function (instalados) {
+            (instalados || []).forEach(function (x) {
+                if (vistos[x.numero]) return
+                hallados++
+                encontrado({ nombre: NUMEROS_VW[x.numero] || "Módulo " + x.numero, direccion: "TP 2.0, " + x.numero, tp: x.tp,
+                             pieza: "", datos: [], codigos: [], leyoCodigos: false })
+            })
+            this.restaurar(function () { fin(hallados) })
+        })
     })
+}
+// Que lo que se mande vaya a un módulo y solo se escuche a ese. Espera hasta 0,4 segundos.
+// Los ATFC: a quién pedirle que siga cuando la respuesta es larga
+Sesion.prototype.apuntar = function (q, sigue) {
+    this.mandarTodas(["ATST64", "ATSH" + q.dir, "ATCRA" + q.responde, "ATFCSH" + q.dir, "ATFCSD300000", "ATFCSM1"], sigue)
+}
+
+// ---------- Datos de un módulo moderno (UDS, servicio 22) ----------
+
+// VW no publica qué número tiene cada dato, así que se prueban todos. Primero los grupos donde suele haber mediciones
+var GRUPOS = [0x22, 0x26, 0x02, 0x01, 0x10, 0x11, 0x20, 0x21, 0x23, 0x24, 0x25, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0xF4]
+for (var g = 0; g < 256; g++) if (GRUPOS.indexOf(g) < 0) GRUPOS.push(g)
+var TOTAL_DATOS = 65536
+function numeroDato(paso) { return hex(GRUPOS[paso >> 8], 2) + hex(paso & 255, 2) }
+
+// Prueba desde paso hasta que cortar sea verdadero. encontrado(numero, bytes), avance(paso).
+// Al terminar da el paso por el que iba, o -1 si el módulo dejó de contestar
+Sesion.prototype.buscarDatos = function (q, paso, encontrado, avance, fin) {
+    var deA = 1, mudo = 0
+    function otro() {
+        if (this.cortar || paso >= TOTAL_DATOS) { fin(paso); return }
+        if (mudo >= 8) { fin(-1); return }
+        var lista = []
+        for (var i = 0; i < deA && paso + i < TOTAL_DATOS; i++) lista.push(numeroDato(paso + i))
+        this.mandar("22" + lista.join(""), function (t) {
+            var m = mensajes(t, this.protocolo).filter(function (x) { return x.id === q.responde })
+            mudo = m.length ? 0 : mudo + 1
+            paso += lista.length
+            avance(paso)
+            // Todo lo que no sea un "no" claro se pregunta de a uno
+            var no = !m.length || (m.length === 1 && m[0].datos[0] === 0x7F && m[0].datos[2] !== 0x78)
+            if (no) { otro.call(this); return }
+            this.deAUno(lista, function (n, seguir) {
+                this.pedirModulo("22" + n, q.responde, function (d) {
+                    if (d && d.length) encontrado(n, d)
+                    seguir()
+                })
+            }, otro)
+        })
+    }
+    this.apuntar(q, function () {
+        // Si acepta varios números en un pedido y contesta los que tiene, se prueban de a 3
+        this.mandar("22F187FEFEFEFD", function (t) {
+            if (mensajes(t, this.protocolo).some(function (x) { return x.id === q.responde && x.datos[0] === 0x62 })) deA = 3
+            otro.call(this)
+        })
+    })
+}
+// Lee una y otra vez los datos encontrados. llego(numero, bytes)
+Sesion.prototype.verDatos = function (q, numeros, llego, fin) {
+    var i = 0, mudo = 0
+    function otro() {
+        if (this.cortar || !numeros.length) { fin(true); return }
+        if (mudo >= 8) { fin(false); return }
+        var n = numeros[i++ % numeros.length]
+        this.pedirModulo("22" + n, q.responde, function (d) {
+            mudo = d === null ? mudo + 1 : 0
+            if (d && d.length) llego(n, d)
+            otro.call(this)
+        })
+    }
+    this.apuntar(q, otro)
+}
+function mostrarBytes(d) {
+    var t = aTexto(d)
+    if (d.length >= 4 && t.length >= d.length - 1) return t
+    if (d.length > 8) return aHex(d.slice(0, 8)) + " ..."
+    return aHex(d) + (d.length <= 2 ? " = " + (d.length === 1 ? d[0] : dos(d[0], d[1])) : "")
+}
+
+// ---------- TP 2.0: bloques de medición de los módulos VW anteriores ----------
+// El ELM327 no conoce este protocolo: manda y recibe tramas sueltas y todo lo demás se hace acá.
+//   200: pedir un canal al módulo. Contesta en 200 + su dirección, con el número por donde hablarle.
+//   1n/0n: datos que esperan confirmación (1n es la última trama), 2n/3n: no la esperan, Bn: confirmación.
+//   A0/A1: tiempos, A3: ¿seguís ahí?, A8: cerrar.
+
+var TIEMPOS = "0F8AFF4AFF"
+
+function tramas(texto, id) {
+    var r = []
+    texto.split(/[\r\n]+/).forEach(function (l) {
+        l = l.replace(/\s/g, "").toUpperCase()
+        if (/^[0-9A-F]+$/.test(l) && l.length >= 5 && l.length % 2 && l.substr(0, 3) === id) r.push(hexABytes(l.substr(3)))
+    })
+    return r
+}
+// Tramas sueltas de largo variable a 500 kbps. Se escucha solo de 200 a 3FF
+Sesion.prototype.tpPreparar = function (sigue) {
+    this.mandar("ATPBC001", function (t) {
+        var modo = /OK/.test(t) ? ["ATSPB"] : ["ATSP6", "ATV1"]
+        this.mandarTodas(modo.concat(["ATCAF0", "ATAT0", "ATCF200", "ATCM600"]), sigue)
+    })
+}
+Sesion.prototype.tpAbrir = function (tp, sigue, intento) {
+    this.tp = null
+    this.mandarTodas(["ATST19", "ATSH200"], function () {
+        this.mandar(tp + "C00010000301", function (t) {
+            var r = tramas(t, hex(0x200 + parseInt(tp, 16), 3)).filter(function (b) { return b.length >= 7 && b[1] === 0xD0 })[0]
+            if (!r) {
+                if (intento) sigue.call(this, false)
+                else this.tpAbrir(tp, sigue, true)
+                return
+            }
+            this.tp = { escucha: hex((r[3] & 15) * 256 + r[2], 3), envio: 0, llega: 0 }
+            this.mandar("ATSH" + hex((r[5] & 15) * 256 + r[4], 3), function () {
+                this.mandar("A0" + TIEMPOS, function (a) {
+                    var listo = tramas(a, this.tp.escucha).some(function (b) { return b[0] === 0xA1 })
+                    if (!listo && !intento) { this.tpAbrir(tp, sigue, true); return }
+                    if (!listo) { this.tp = null; sigue.call(this, false); return }
+                    this.mandar("ATST0C", function () {
+                        this.tpPedir("1089", function (d) { sigue.call(this, d !== null && d[0] === 0x50) })   // sesión de diagnóstico
+                    })
+                })
+            })
+        })
+    })
+}
+// Pedido de hasta 5 bytes. Da la respuesta completa, o null si se perdió el canal
+Sesion.prototype.tpPedir = function (pedido, sigue) {
+    var tp = this.tp
+    if (!tp) { sigue.call(this, null); return }
+    var trama = hex(0x10 | tp.envio, 2) + hex(pedido.length / 2, 4) + pedido
+    var datos = [], largo = -1, completo = null, confirmado = false, vueltas = 0
+    tp.envio = (tp.envio + 1) & 15
+
+    function perdido() { this.tp = null; sigue.call(this, null) }
+    function recibir(t) {
+        var confirmar = false, pregunta = false, cerrado = false
+        tramas(t, tp.escucha).forEach(function (b) {
+            var op = b[0] >> 4
+            if (op === 0xB) { confirmado = true; return }
+            if (b[0] === 0xA3) { pregunta = true; return }
+            if (b[0] === 0xA8 || b[0] === 0xA4) { cerrado = true; return }
+            if (op > 3) return
+            confirmado = true
+            if (!(op & 2)) confirmar = true
+            if ((b[0] & 15) !== tp.llega) return            // repetida porque la confirmación llegó tarde
+            tp.llega = (tp.llega + 1) & 15
+            if (largo < 0) { largo = ((b[1] & 0x7F) << 8) | b[2]; datos = b.slice(3) }
+            else datos = datos.concat(b.slice(1))
+            if (op & 1) {
+                datos = datos.slice(0, largo)
+                // 7F xx 78: "ya te contesto", la respuesta viene en otro mensaje
+                if (!(datos[0] === 0x7F && datos[2] === 0x78) && completo === null) completo = datos
+                largo = -1
+            }
+        })
+        if (cerrado || ++vueltas > 40) { perdido.call(this); return }
+        if (confirmar) this.mandar(hex(0xB0 | tp.llega, 2), recibir)
+        else if (pregunta) this.mandar("A1" + TIEMPOS, recibir)
+        else if (completo !== null) sigue.call(this, completo)
+        else if (!confirmado) { if (vueltas > 3) perdido.call(this); else this.mandar(trama, recibir) }
+        else this.mandar("A3", recibir)                     // todavía no contestó: escuchar un poco más
+    }
+    this.mandar(trama, recibir)
+}
+Sesion.prototype.tpCerrar = function (sigue) {
+    if (!this.tp) { sigue.call(this); return }
+    this.tp = null
+    this.mandar("A8", sigue)
+}
+
+// [{numero: de VCDS, tp: dirección}], o null si el gateway no contestó
+Sesion.prototype.leerInstalados = function (sigue) {
+    this.tpPreparar(function () {
+        this.tpAbrir("1F", function (abierto) {
+            if (!abierto) { this.tpCerrar(function () { sigue.call(this, null) }); return }
+            this.tpPedir("1A9F", function (d) {
+                var r = null
+                if (d && d[0] === 0x5A) {
+                    r = []
+                    for (var i = 3; i + 3 < 2 + d[2]; i += 4)       // número, dirección, ?, estado
+                        if ((d[i + 3] & 1) && d[i + 1] !== 0x13) r.push({ numero: hex(d[i], 2), tp: hex(d[i + 1], 2) })
+                }
+                this.tpCerrar(function () { sigue.call(this, r) })
+            })
+        })
+    })
+}
+
+// Un valor de un bloque: tipo y dos bytes -> texto. Son las fórmulas comunes a todos los VW
+function valorBloque(t, a, b) {
+    var ab = a * b
+    function n(v, d, u) { return numero(v, d) + (u ? " " + u : "") }
+    switch (t) {
+    case 0: return ""
+    case 1: return n(ab / 5, 0, "rpm")
+    case 2: return n(ab * 0.002, 1, "%")
+    case 3: return n(ab * 0.002, 1, "°")
+    case 4: return n(Math.abs(b - 127) * 0.01 * a, 1, b > 127 ? "° después del PMS" : "° antes del PMS")
+    case 5: return n(a * (b - 100) * 0.1, 1, "°C")
+    case 6: return n(ab * 0.001, 2, "V")
+    case 7: return n(ab * 0.01, 0, "km/h")
+    case 8: return n(ab * 0.1, 1)
+    case 9: return n((b - 127) * 0.02 * a, 1, "°")
+    case 11: return n(0.0001 * a * (b - 128) + 1, 3)
+    case 12: return n(ab * 0.001, 2, "ohm")
+    case 14: return n(ab * 0.005, 2, "bar")
+    case 15: return n(ab * 0.01, 1, "ms")
+    case 16: case 37: return ("0000000" + (t === 16 ? a & b : b).toString(2)).slice(-8)
+    case 17: return String.fromCharCode(a, b).trim()
+    case 18: return n(ab * 0.04, 0, "mbar")
+    case 19: return n(ab * 0.01, 1, "l")
+    case 20: return n(a * (b - 128) / 128, 1, "%")
+    case 21: return n(ab * 0.001, 2, "V")
+    case 22: return n(ab * 0.001, 2, "ms")
+    case 23: return n(ab / 256, 1, "%")
+    case 24: return n(ab * 0.001, 2, "A")
+    case 25: return n(b * 1.421 + a / 182, 1, "g/s")
+    case 26: return n(b - a, 0, "°C")
+    case 33: return n(a ? 100 * b / a : 100 * b, 1, "%")
+    case 34: return n((b - 128) * 0.01 * a, 1, "kW")
+    case 35: return n(ab * 0.01, 1, "l/h")
+    case 36: return n(a * 2560 + b * 10, 0, "km")
+    case 39: return n(ab / 256, 1, "mg/carrera")
+    case 49: return n(ab / 40, 1, "mg/carrera")
+    case 54: return n(dos(a, b), 0)
+    case 55: return n(ab / 200, 1, "s")
+    case 94: return n(a * (b / 50 - 1), 1, "Nm")
+    }
+    return "tipo " + t + ": " + hex(a, 2) + " " + hex(b, 2)
+}
+// Lee una y otra vez 4 bloques desde vista.desde, que se puede cambiar en cualquier momento.
+// llego(bloque, [textos]), vacío si el módulo no tiene ese bloque. Da si terminó bien
+Sesion.prototype.verBloques = function (tp, vista, llego, fin) {
+    var i = 0, perdidas = 0
+    function cerrar(bien) { this.tpCerrar(function () { fin(bien) }) }
+    function abrir() {
+        this.tpAbrir(tp, function (abierto) {
+            if (abierto) { otro.call(this); return }
+            if (++perdidas >= 3 || this.cortar) cerrar.call(this, this.cortar)
+            else abrir.call(this)
+        })
+    }
+    function otro() {
+        if (this.cortar) { cerrar.call(this, true); return }
+        var n = vista.desde + i
+        i = (i + 1) % 4
+        if (n > 255) { i = 0; n = vista.desde }
+        this.tpPedir("21" + hex(n, 2), function (d) {
+            if (d === null) {
+                if (++perdidas >= 3) cerrar.call(this, false)
+                else abrir.call(this)
+                return
+            }
+            perdidas = 0
+            var r = []
+            if (d[0] === 0x61 && d[1] === n)
+                for (var k = 2; k + 2 < d.length; k += 3) {
+                    var v = valorBloque(d[k], d[k + 1], d[k + 2])
+                    if (v !== "") r.push(v)
+                }
+            llego(n, r)
+            otro.call(this)
+        })
+    }
+    this.avisar("estado", "Abriendo el módulo...")
+    this.tpPreparar(abrir)
 }

@@ -26,18 +26,28 @@ maneja el Bluetooth.
 | Pantalla | Contenido |
 |---|---|
 | **Códigos de falla** | Guardados, pendientes y permanentes de motor y caja, con su descripción en español, y si está prendida la luz de motor. |
-| **Datos en vivo** | Temperatura, vueltas, velocidad, presión, mezcla, tensión y los demás que ofrezca el auto (hasta 39). |
-| **Módulos** | Busca las computadoras del auto y lee su número de pieza, programa y códigos. Usarla con el auto detenido. |
+| **Datos en vivo** | Temperatura, vueltas, velocidad, presión, mezcla, tensión y todos los demás que ofrezca el auto. |
+| **Motor: bloques de medición** | Solo grupo VW: los mismos bloques que muestra VCDS (001, 003, 115...), con sus valores y unidades, de a 4. |
+| **Módulos** | Busca las computadoras del auto y lee su número de pieza, programa y códigos. Cada una tiene un botón **Datos en vivo**. Usarla con el auto detenido. |
 | **Información** | Número de chasis, programa del motor, combustible, batería, protocolo y adaptador. |
 | **Registro** | Todo lo que se habló con el adaptador. Con **Copiar** se puede pegar en un mensaje para revisar un problema. Si la app se cerró de golpe, al volver a abrirla están los últimos renglones. |
 
 ## Límites
 
 - Códigos, datos e información sirven para cualquier auto con OBD2.
-- **Módulos** usa el protocolo UDS en autos con CAN de 11 bits. En el grupo Volkswagen (VW, Audi, Seat, Škoda)
-  busca también ABS, airbag, tablero, climatizador y otros. Los autos de alrededor de 2013 y anteriores tienen
-  módulos que hablan un protocolo propio de VW (TP 2.0): esos no aparecen acá, y para ellos hace falta VCDS.
+- **Módulos** necesita un auto con CAN de 11 bits. En el grupo Volkswagen (VW, Audi, Seat, Škoda) busca también ABS,
+  airbag, tablero, climatizador y otros.
+- De los módulos que hablan TP 2.0 (el protocolo anterior de VW) lee los bloques de medición, pero no los códigos.
 - Algunos ELM327 clones no aceptan todas las órdenes que necesita la búsqueda de módulos.
+
+## Datos en vivo de un módulo
+
+- **Módulos modernos** (en un Vento 2013: tablero, volante, climatizador, puertas y otros). VW no publica qué número
+  tiene cada dato, así que la app los busca: prueba los 65.536 y guarda los que existen. Se puede cortar cuando se
+  quiera y seguir otro día. Con **Ver en vivo** los lee una y otra vez, y los que cambian quedan resaltados: moviendo
+  algo (una ventana, la temperatura del aire, el volante) se descubre cuál es. Con el airbag no se hace.
+- **Módulos anteriores** (motor, y en general ABS, caja y gateway): bloques de medición por TP 2.0. El ELM327 no conoce
+  ese protocolo y la app lo arma trama por trama, así que depende de qué tan rápido sea el adaptador.
 
 ## Archivos
 
