@@ -1,6 +1,7 @@
 import QtQuick
 import QtCore
 import "Obd.js" as Obd
+import "Conocidos.js" as Conocidos
 
 // Pantallas del lector. El Bluetooth lo maneja runik-conexion-plugin y lo del auto, Obd.js.
 Item {
@@ -38,6 +39,7 @@ Item {
     property int mostrar: 0              // en datos: 0 todos, 1 los que cambian, 2 los que tienen nombre
     property string nombrando: ""        // dato al que se le está poniendo nombre
     property int pasoDatos: 0
+    property int probados: 0             // cuántos conocidos tenía la app cuando se probaron en este módulo
     property var filaDato: ({})          // número de dato -> fila en valores
 
     Settings {
@@ -48,7 +50,7 @@ Item {
         property string enMarcha: ""
         property string ultimos: ""
         property string nombres: "{}"        // por número de pieza: {dato: nombre puesto a mano}
-        property string datosModulos: "{}"   // por número de pieza: {paso, n: [datos encontrados]}
+        property string datosModulos: "{}"   // por número de pieza: {paso, n: [datos encontrados], c: conocidos probados}
     }
 
     Component.onCompleted: {
@@ -350,24 +352,54 @@ Item {
     }
     function guardarDatos() {
         let g = leerGuardados()
-        g[modulo.pieza] = { paso: pasoDatos, n: Object.keys(filaDato) }
+        g[modulo.pieza] = { paso: pasoDatos, n: Object.keys(filaDato), c: probados }
         cfg.datosModulos = JSON.stringify(g)
     }
     function verDatos() {
-        const g = leerGuardados()[modulo.pieza] || { paso: 0, n: [] }
         pagina = "datos"
-        mostrar = 0
         nombrando = ""
+        cargarDatos()
+        const conocidos = Conocidos.numeros(modulo.direccion)
+        if (probados === conocidos.length) { leerDatos(valores.count === 0); return }
+        // Primero los que ya se sabe qué son, así aparecen enseguida
+        estado = modulo.nombre + ": probando los datos conocidos..."
+        buscando = true
+        const m = modulo
+        tarea("datos conocidos de " + m.nombre, function (fin) {
+            this.probarDatos({ dir: m.direccion, responde: m.responde }, conocidos, function (n, d) { app.llegoDato(n, d) }, fin)
+        }, function () {
+            if (!sesion.cortar) probados = conocidos.length
+            guardarDatos()
+            if (pagina !== "datos") { restaurar(""); return }
+            cargarDatos()
+            leerDatos(valores.count === 0)
+        })
+    }
+    // Los que tienen nombre van primero
+    function cargarDatos() {
+        const g = leerGuardados()[modulo.pieza] || { paso: 0, n: [] }
+        const orden = Conocidos.numeros(modulo.direccion)
         pasoDatos = g.paso
+        probados = g.c || 0
         filaDato = {}
         valores.clear()
-        g.n.forEach(function (n) { ponerDato(n, "...") })
-        leerDatos(g.n.length === 0)
+        function puesto(n) { const i = orden.indexOf(n); return i >= 0 ? i : nombreDe(n) !== "" ? 1000 : 2000 }
+        const lista = g.n.map(function (n, i) { return { n: n, p: puesto(n) * 100000 + i } })
+        lista.sort(function (a, b) { return a.p - b.p })
+        lista.forEach(function (x) { ponerDato(x.n, "...") })
+        mostrar = lista.length > 0 && lista[0].p < 200000000 ? 2 : 0
+    }
+    function llegoDato(n, d) { ponerDato(n, Conocidos.texto(modulo.direccion, n, d) || Obd.mostrarBytes(d)) }
+    function datosALeer() {
+        const todos = Object.keys(filaDato)
+        if (mostrar !== 2) return todos
+        const conNombre = todos.filter(function (n) { return valores.get(filaDato[n]).nombre !== "" })
+        return conNombre.length ? conNombre : todos
     }
     function leerNombres() {
         try { return JSON.parse(cfg.nombres) } catch (e) { return {} }
     }
-    function nombreDe(n) { return (leerNombres()[modulo.pieza] || {})[n] || Obd.nombreDato(modulo.pieza, n) }
+    function nombreDe(n) { return (leerNombres()[modulo.pieza] || {})[n] || Conocidos.nombre(modulo.direccion, n) }
     function nombrar(n) {
         nombrando = n
         entradaNombre.text = nombreDe(n)
@@ -405,10 +437,11 @@ Item {
         const q = { dir: m.direccion, responde: m.responde }
         buscando = buscar
         cambiar = false
+        if (buscar) mostrar = 0
         estado = m.nombre + ": datos " + valores.count
         tarea((buscar ? "buscar datos de " : "datos de ") + m.nombre, function (fin) {
-            if (buscar) this.buscarDatos(q, app.pasoDatos, function (n, d) { app.ponerDato(n, Obd.mostrarDato(m.pieza, n, d)) }, app.avanzar, fin)
-            else this.verDatos(q, Object.keys(app.filaDato), function (n, d) { app.ponerDato(n, Obd.mostrarDato(m.pieza, n, d)) }, fin)
+            if (buscar) this.buscarDatos(q, app.pasoDatos, app.llegoDato, app.avanzar, fin)
+            else this.verDatos(q, app.datosALeer, app.llegoDato, fin)
         }, function (r) {
             const mudo = r === -1 || r === false
             guardarDatos()

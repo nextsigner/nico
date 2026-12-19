@@ -42,7 +42,9 @@ maneja el Bluetooth.
 
 ## Datos en vivo de un módulo
 
-- **Módulos modernos** (en un Vento 2013: tablero, volante, climatizador, puertas y otros). VW no publica qué número
+- **Módulos modernos** (en un Vento 2013: tablero, volante, climatizador, puertas y otros). Del climatizador y el
+  tablero ya aparecen con nombre los datos conocidos, como temperaturas, electroventilador, gas del aire, kilometraje y
+  combustible. De los demás, VW no publica qué número
   tiene cada dato, así que la app los busca: prueba los 65.536 y guarda los que existen. Se puede cortar cuando se
   quiera y seguir otro día. Con **Ver en vivo** los lee una y otra vez, y los que cambian quedan resaltados: moviendo
   algo (una ventana, la temperatura del aire, el volante) se descubre cuál es. Con el airbag no se hace.
@@ -55,4 +57,6 @@ maneja el Bluetooth.
 - `main.qml`: lanzador. Si algo falla, muestra el error para copiarlo.
 - `Elm.qml`: las pantallas.
 - `Obd.js`: la conversación con el ELM327, los códigos y las fórmulas.
+- `Conocidos.js`: qué es cada dato de los módulos. Adaptado de [OBDb](https://github.com/OBDb), licencia
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 - `pruebas/prueba.js`: prueba `Obd.js` contra un ELM327 simulado, sin auto: `node pruebas/prueba.js`.

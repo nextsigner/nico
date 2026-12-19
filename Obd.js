@@ -699,10 +699,23 @@ Sesion.prototype.buscarDatos = function (q, paso, encontrado, avance, fin) {
         })
     })
 }
-// Lee una y otra vez los datos encontrados. llego(numero, bytes)
-Sesion.prototype.verDatos = function (q, numeros, llego, fin) {
+// Prueba una lista corta, la de los datos que ya se sabe qué son
+Sesion.prototype.probarDatos = function (q, numeros, encontrado, fin) {
+    this.apuntar(q, function () {
+        this.deAUno(numeros, function (n, seguir) {
+            if (this.cortar) { seguir(); return }
+            this.pedirModulo("22" + n, q.responde, function (d) {
+                if (d && d.length) encontrado(n, d)
+                seguir()
+            })
+        }, function () { fin(true) })
+    })
+}
+// Lee una y otra vez los datos que da cuales(), que puede cambiar en cualquier momento. llego(numero, bytes)
+Sesion.prototype.verDatos = function (q, cuales, llego, fin) {
     var i = 0, mudo = 0
     function otro() {
+        var numeros = cuales()
         if (this.cortar || !numeros.length) { fin(true); return }
         if (mudo >= 8) { fin(false); return }
         var n = numeros[i++ % numeros.length]
@@ -713,18 +726,6 @@ Sesion.prototype.verDatos = function (q, numeros, llego, fin) {
         })
     }
     this.apuntar(q, otro)
-}
-// Lo que ya se sabe, por número de pieza: {dato: [nombre, función de los bytes a texto, opcional]}.
-// Los nombres que se escriben en la app se guardan en el teléfono; los confirmados se pasan acá.
-var CONOCIDOS = {
-    "5C6920872": {
-        "2216": ["Hora", function (d) { return d[0] + ":" + ("0" + d[1]).slice(-2) }]
-    }
-}
-function nombreDato(pieza, n) { var c = (CONOCIDOS[pieza] || {})[n]; return c ? c[0] : "" }
-function mostrarDato(pieza, n, d) {
-    var c = (CONOCIDOS[pieza] || {})[n]
-    return c && c[1] ? c[1](d) : mostrarBytes(d)
 }
 function mostrarBytes(d) {
     var t = aTexto(d)

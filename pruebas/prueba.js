@@ -1,9 +1,13 @@
 // Prueba Obd.js sin auto: node pruebas/prueba.js
 // Simula un ELM327 con un motor, una caja y dos módulos del grupo VW.
 const fs = require("fs"), path = require("path"), vm = require("vm"), assert = require("assert")
-const O = {}
-vm.createContext(O)
-vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "Obd.js"), "utf8").replace(".pragma library", ""), O)
+function cargar(archivo) {
+    const c = {}
+    vm.createContext(c)
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", archivo), "utf8").replace(".pragma library", ""), c)
+    return c
+}
+const O = cargar("Obd.js"), C = cargar("Conocidos.js")
 const igual = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b)
 
 function tramas(id, hex) {                       // ISO-TP
@@ -162,10 +166,20 @@ function nueva(op) { const e = Elm(op); e.s = new O.Sesion(e.enviar, {}); return
     igual(hay, { "2203": [1, 2], "260A": [0x5B] }); assert(paso > 600)
     assert(e.mandados.includes("22220022012202"))
     let vueltas = 0
-    assert.strictEqual(await hacer(s, fin => s.verDatos(abs, Object.keys(hay), () => { if (++vueltas === 50) s.cortar = true }, fin)), true)
+    assert.strictEqual(await hacer(s, fin => s.verDatos(abs, () => Object.keys(hay), () => { if (++vueltas === 50) s.cortar = true }, fin)), true)
     assert.strictEqual(await hacer(s, fin => s.buscarDatos({ dir: "7E2", responde: "7EA" }, 0, () => {}, () => {}, fin)), -1)
     igual([O.mostrarBytes([1, 2]), O.mostrarBytes([0x5B]), O.mostrarBytes([75, 79, 77, 66])], ["01 02 = 258", "5B = 91", "KOMB"])
-    igual([O.nombreDato("5C6920872", "2216"), O.mostrarDato("5C6920872", "2216", [18, 5]), O.mostrarDato("X", "2216", [18, 5])], ["Hora", "18:05", "12 05 = 4613"])
+    // Valores leídos en un Vento 2013
+    const leer = (dir, o) => o.split(" ").map(x => C.texto(dir, x.slice(0, 4), x.slice(5).match(/../g).map(y => parseInt(y, 16))))
+    igual(leer("746", "2613=0140 2609=4D 2605=23 2606=18 2607=00 2612=65 2600=07"),
+        ["32,0 °C", "38,5 °C", "7,0 bar", "10 %", "0 %", "33,7 °C", ""])
+    igual(leer("714", "2216=120B 2203=4654 220C=B1 2206=0B 2294=0041 2299=006B 22A0=0096 22A1=0174"),
+        ["18:11", "180040 km", "38,5 °C", "11 l", "65 km", "10,7 l/100 km", "15000 km", "372 días"])
+    assert.strictEqual(C.numeros("746")[0], "2613")
+    igual([C.texto("714", "2203", [2, 191, 72]), C.nombre("714", "2216"), C.nombre("70C", "2216")], ["", "Hora", ""])
+    const prob = {}
+    await hacer(s, fin => s.probarDatos(abs, ["2203", "9999", "260A"], (n, d) => { prob[n] = d }, fin))
+    igual(Object.keys(prob), ["2203", "260A"])
     const todos = new Set(); for (let i = 0; i < 65536; i++) todos.add(O.numeroDato(i)); assert.strictEqual(todos.size, 65536)
 
     // Bloques de medición por TP 2.0, también con tramas repetidas y sin ATV1. noPara: el ELM327 escucha sin parar hasta que lo interrumpen
